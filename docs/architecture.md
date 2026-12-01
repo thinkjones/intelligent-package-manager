@@ -139,6 +139,8 @@ items = [
 
 Items are catalog IDs and carry no commit. `ipm pack add` checks each against the catalog. Pickable: skills, agents and file-based commands (placed in the pack's plugin), Copilot plugins (their skills are added), and whole plugins — local, inline or external — which become dependencies. Hooks, MCP servers and inline commands are not pickable on their own: `pack add` refuses and prints the `ipm pack add <pack> <plugin id>` that adds the owning plugin. Repos and marketplaces are refused with a pointer to `ipm show tree <id>`. Pack names follow the naming rules in `internal/pack`, which also refuse names Claude Code reserves (`claude-…`, `anthropic-…`, `official` beside claude or anthropic). Removing hooks or MCP servers from a whole plugin is left for later.
 
+A pack can also name folders of the project itself (`agents`, `skills`). `assemble.WithLocal` reads them before every build and install and puts what they hold ahead of the pack's items, as items of the repo `local` with no commit. They are read from the project's root rather than from your home, copied rather than linked, left out of `.ipm/ipm.lock`, and hashed into `.ipm/build.stamp` in place of a pin. See [local folders](reference/commands.md#local-folders).
+
 ### `ipm pack build`
 
 1. **Resolve** (`internal/assemble`): every item from `.ipm/ipm.lock` first, then the catalog; an item in neither is an error that names it. Existing pins are kept; `--update` re-resolves every item from the current catalog.

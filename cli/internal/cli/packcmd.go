@@ -3,6 +3,8 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -19,7 +21,8 @@ import (
 
 func newPackCmd(sys System) *cobra.Command {
 	var global bool
-	var description string
+	var description, sourceFolder string
+	var agents, skills []string
 	cmd := verbs(&cobra.Command{
 		Use:   "pack",
 		Short: "create, edit and build packs (new, add, remove, list, show, build, install)",
@@ -35,25 +38,44 @@ func newPackCmd(sys System) *cobra.Command {
 			return f(scope, args)
 		}
 	}
+	// folders adds the flags naming a pack's local folders.
+	folders := func(c *cobra.Command, verb string) {
+		c.Flags().StringArrayVar(&agents, "agents", nil, verb+" a local folder of agents (repeatable)")
+		c.Flags().StringArrayVar(&skills, "skills", nil, verb+" a local folder of skills (repeatable)")
+	}
 	newCmd := &cobra.Command{
 		Use:   "new <name>",
 		Short: "create a pack (creates ipm.toml here if no folder above has one)",
 		Args:  exactArgs(1, "one pack name"),
-		RunE:  inScope(func(s project.Scope, args []string) error { return packNew(sys, s, args[0], description) }),
+		RunE: inScope(func(s project.Scope, args []string) error {
+			return packNew(sys, s, args[0], description, sourceFolder, agents, skills)
+		}),
 	}
 	newCmd.Flags().StringVar(&description, "description", "", "pack description")
+	newCmd.Flags().StringVar(&sourceFolder, "source-folder", "", "a local folder whose agents/ and skills/ folders the pack takes")
+	folders(newCmd, "take")
 	edit := func(verb, short string) *cobra.Command {
-		return &cobra.Command{
-			Use:   verb + " <pack> <id>...",
+		c := &cobra.Command{
+			Use:   verb + " <pack> [<id>...] [--agents <folder>] [--skills <folder>]",
 			Short: short,
-			Args:  minArgs(2, "a pack name and at least one item ID"),
-			RunE:  inScope(func(s project.Scope, args []string) error { return packEdit(sys, s, verb, args[0], args[1:]) }),
+			Args: func(cmd *cobra.Command, args []string) error {
+				// Flags are parsed by now: a folder stands in for an item ID.
+				if len(args) < 1 || (len(args) == 1 && len(agents)+len(skills) == 0) {
+					return usagef("%s: give a pack name and at least one item ID, --agents <folder> or --skills <folder>. Try `%s`.", cmd.CommandPath(), helpFor(cmd))
+				}
+				return nil
+			},
+			RunE: inScope(func(s project.Scope, args []string) error {
+				return packEdit(sys, s, verb, args[0], args[1:], agents, skills)
+			}),
 		}
+		folders(c, verb)
+		return c
 	}
 	cmd.AddCommand(
 		newCmd,
-		edit("add", "add catalog items: skills, agents, file commands, plugins, Copilot plugins"),
-		edit("remove", "remove items"),
+		edit("add", "add catalog items (skills, agents, file commands, plugins, Copilot plugins) or local folders of agents and skills"),
+		edit("remove", "remove items or local folders"),
 		&cobra.Command{
 			Use:   "list",
 			Short: "every pack in the scope: name, item count, description",
@@ -93,12 +115,98 @@ func findPack(packs []project.Pack, name string) int {
 	return slices.IndexFunc(packs, func(p project.Pack) bool { return p.Name == name })
 }
 
-func packNew(sys System, scope project.Scope, name, description string) error {
+func packNew(sys System, scope project.Scope, name, description, sourceFolder string, agents, skills []string) error {
+	// Every folder is checked before the pack is created, so a refusal
+	// writes nothing.
+	var err error
+	if agents, err = localFolders(sys, scope, "agents", agents); err != nil {
+		return err
+	}
+	if skills, err = localFolders(sys, scope, "skills", skills); err != nil {
+		return err
+	}
+	if sourceFolder != "" {
+		found := 0
+		for _, sub := range []struct {
+			name string
+			list *[]string
+		}{{"agents", &agents}, {"skills", &skills}} {
+			got, err := localFolders(sys, scope, sub.name, []string{filepath.Join(sourceFolder, sub.name)})
+			if err != nil {
+				continue
+			}
+			found++
+			if !slices.Contains(*sub.list, got[0]) {
+				*sub.list = append(*sub.list, got[0])
+			}
+		}
+		if found == 0 {
+			return usagef("%s has no agents or skills folder — name the folders with --agents and --skills", sourceFolder)
+		}
+	}
 	if err := createPack(scope, name, description); err != nil {
 		return err
 	}
-	fmt.Fprintf(sys.Stdout, "%s pack %s created in %s\n\nNext: ipm pack add %s <item id>…  (find IDs with `ipm search`)\n", ok, name, scope.Root+"/"+project.File, name)
+	file := scope.Root + "/" + project.File
+	if len(agents)+len(skills) == 0 {
+		fmt.Fprintf(sys.Stdout, "%s pack %s created in %s\n\nNext: ipm pack add %s <item id>…  (find IDs with `ipm search`)\n", ok, name, file, name)
+		return nil
+	}
+	p, err := editPack(scope, name, func(p *project.Pack) error {
+		p.Agents, p.Skills = agents, skills
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(sys.Stdout, "%s pack %s created in %s: %s\n\nNext: ipm pack build\n", ok, name, file, localSummary(scope, p))
 	return nil
+}
+
+// localFolders turns folders named on the command line (absolute, or
+// relative to the working directory) into the form ipm.toml holds:
+// slash-separated and relative to the scope's root. Each must be a folder
+// inside the root.
+func localFolders(sys System, scope project.Scope, kind string, args []string) ([]string, error) {
+	var out []string
+	for _, arg := range args {
+		abs := arg
+		if !filepath.IsAbs(abs) {
+			cwd := scope.Root
+			if sys.Getwd != nil {
+				var err error
+				if cwd, err = sys.Getwd(); err != nil {
+					return nil, err
+				}
+			}
+			abs = filepath.Join(cwd, arg)
+		}
+		rel, err := filepath.Rel(scope.Root, abs)
+		if err != nil || !filepath.IsLocal(rel) {
+			return nil, usagef("--%s %s is outside %s: a pack's local folders must be inside the folder holding %s", kind, arg, scope.Root, project.File)
+		}
+		if info, err := os.Stat(abs); err != nil || !info.IsDir() {
+			return nil, usagef("--%s %s is not a folder", kind, arg)
+		}
+		if rel = filepath.ToSlash(rel); !slices.Contains(out, rel) {
+			out = append(out, rel)
+		}
+	}
+	return out, nil
+}
+
+// localSummary counts what a pack's local folders hold now, as "2 agent(s)
+// and 9 skill(s) from 2 local folder(s)".
+func localSummary(scope project.Scope, p project.Pack) string {
+	items, _, err := assemble.ScanLocal(scope.Root, p)
+	if err != nil {
+		return fmt.Sprintf("%d local folder(s)", len(p.Agents)+len(p.Skills))
+	}
+	n := map[string]int{}
+	for _, it := range items {
+		n[it.Type]++
+	}
+	return fmt.Sprintf("%d agent(s) and %d skill(s) from %d local folder(s)", n[catalog.TypeAgent], n[catalog.TypeSkill], len(p.Agents)+len(p.Skills))
 }
 
 // createPack adds an empty pack to the scope's ipm.toml, with the default
@@ -161,17 +269,72 @@ func pickable(g *catgraph.Graph, packName, id string) error {
 	return fmt.Errorf("%s comes only with its plugin: `ipm pack add %s %s`", id, packName, strings.Join(owners, " "))
 }
 
-func packEdit(sys System, scope project.Scope, verb, name string, ids []string) error {
-	edit := func() (project.Pack, error) { return removeFromPack(scope, name, ids) }
-	if verb == "add" {
-		edit = func() (project.Pack, error) { return addToPack(sys, scope, name, ids) }
+func packEdit(sys System, scope project.Scope, verb, name string, ids, agents, skills []string) error {
+	var p project.Pack
+	var err error
+	if len(agents)+len(skills) > 0 {
+		if p, err = editLocal(sys, scope, verb, name, agents, skills); err != nil {
+			return err
+		}
 	}
-	p, err := edit()
-	if err != nil {
-		return err
+	if len(ids) > 0 {
+		if verb == "add" {
+			p, err = addToPack(sys, scope, name, ids)
+		} else {
+			p, err = removeFromPack(scope, name, ids)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	fmt.Fprintf(sys.Stdout, "%s pack %s: %d item(s)\n\nNext: ipm pack build\n", ok, name, len(p.Items))
+	line := fmt.Sprintf("%d item(s)", len(p.Items))
+	if len(p.Agents)+len(p.Skills) > 0 {
+		line += ", " + localSummary(scope, p)
+	}
+	fmt.Fprintf(sys.Stdout, "%s pack %s: %s\n\nNext: ipm pack build\n", ok, name, line)
 	return nil
+}
+
+// editLocal adds local folders to a pack or removes them. Added folders must
+// exist inside the project; a folder to remove is matched as ipm.toml holds
+// it, so one that has since been deleted can still be dropped.
+func editLocal(sys System, scope project.Scope, verb, name string, agents, skills []string) (project.Pack, error) {
+	if verb == "add" {
+		var err error
+		if agents, err = localFolders(sys, scope, "agents", agents); err != nil {
+			return project.Pack{}, err
+		}
+		if skills, err = localFolders(sys, scope, "skills", skills); err != nil {
+			return project.Pack{}, err
+		}
+	}
+	return editPack(scope, name, func(p *project.Pack) error {
+		for _, l := range []struct {
+			kind string
+			args []string
+			have *[]string
+		}{{"agents", agents, &p.Agents}, {"skills", skills, &p.Skills}} {
+			for _, f := range l.args {
+				if verb == "add" {
+					if !slices.Contains(*l.have, f) {
+						*l.have = append(*l.have, f)
+					}
+					continue
+				}
+				j := slices.Index(*l.have, filepath.ToSlash(filepath.Clean(f)))
+				if j < 0 {
+					if rel, err := localFolders(sys, scope, l.kind, []string{f}); err == nil {
+						j = slices.Index(*l.have, rel[0])
+					}
+				}
+				if j < 0 {
+					return fmt.Errorf("%s is not a local %s folder of pack %s", f, l.kind, name)
+				}
+				*l.have = slices.Delete(*l.have, j, j+1)
+			}
+		}
+		return nil
+	})
 }
 
 // addToPack adds catalog items to a pack: every ID is checked first, so a
@@ -244,6 +407,10 @@ func packList(sys System, scope project.Scope) error {
 	}
 	tw := tabwriter.NewWriter(sys.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "PACK\tITEMS\tDESCRIPTION")
+	// The count includes what each pack's local folders hold now.
+	if all, _, err := assemble.WithLocal(scope.Root, packs, map[string]project.LockItem{}); err == nil {
+		packs = all
+	}
 	for _, p := range packs {
 		fmt.Fprintf(tw, "%s\t%d\t%s\n", p.Name, len(p.Items), p.Description)
 	}
@@ -265,6 +432,12 @@ func packShow(sys System, scope project.Scope, name string) error {
 	}
 	g, _ := catgraph.Load(p.Catalog())
 	lock, _ := project.LoadLock(scope.IPMDir())
+	if lock == nil {
+		lock = map[string]project.LockItem{}
+	}
+	if packs, _, err = assemble.WithLocal(scope.Root, packs, lock); err != nil {
+		return err
+	}
 	tw := tabwriter.NewWriter(sys.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "TYPE\tNAME\tREPO\t★\tID")
 	skills := map[string]string{} // skill name → the first item ID with it
@@ -300,6 +473,12 @@ func packShow(sys System, scope project.Scope, name string) error {
 		fmt.Fprintf(sys.Stdout, "%s %s\n", warn, d)
 	}
 	fmt.Fprintf(sys.Stdout, "\n%s — %d item(s)\n", packs[i].Description, len(packs[i].Items))
+	for _, f := range packs[i].Agents {
+		fmt.Fprintln(sys.Stdout, "local agents: "+f)
+	}
+	for _, f := range packs[i].Skills {
+		fmt.Fprintln(sys.Stdout, "local skills: "+f)
+	}
 	installs, err := loadInstalls(sys, scope)
 	if err != nil {
 		return err

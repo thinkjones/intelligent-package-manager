@@ -1726,7 +1726,7 @@ func TestCobraCommandLine(t *testing.T) {
 		t.Errorf("want a suggestion, got %v", err)
 	}
 	f.out.Reset()
-	if err := f.run("help", "pack", "add"); err != nil || !strings.Contains(f.out.String(), "ipm pack add <pack> <id>...") || !strings.Contains(f.out.String(), "-g, --global") {
+	if err := f.run("help", "pack", "add"); err != nil || !strings.Contains(f.out.String(), "ipm pack add <pack> [<id>...] [--agents <folder>] [--skills <folder>]") || !strings.Contains(f.out.String(), "-g, --global") {
 		t.Errorf("help pack add: %v\n%s", err, f.out.String())
 	}
 	f.out.Reset()
@@ -2611,5 +2611,114 @@ func TestPackBuildDefaultsAnEmptyDescription(t *testing.T) {
 	mp, _ := os.ReadFile(filepath.Join(root, ".ipm", ".claude-plugin", "marketplace.json"))
 	if !strings.Contains(string(pj), `"description": "ipm pack kit"`) || !strings.Contains(string(mp), `"description": "ipm pack kit"`) {
 		t.Errorf("plugin.json:\n%s\nmarketplace.json:\n%s", pj, mp)
+	}
+}
+
+// localPack writes a pack folder with one Gas City agent and one skill under
+// root/packs/kit.
+func localPack(t *testing.T, root string) {
+	t.Helper()
+	write(t, filepath.Join(root, "packs/kit/agents/architect/agent.toml"), "description = \"plans\"\n")
+	write(t, filepath.Join(root, "packs/kit/agents/architect/prompt.template.md"), "You plan.\n")
+	write(t, filepath.Join(root, "packs/kit/skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: a\n---\nA.\n")
+}
+
+func TestPackNewSourceFolderTakesLocalAgentsAndSkills(t *testing.T) {
+	f, root := packFake(t)
+	localPack(t, root)
+	if err := f.run("pack", "new", "kit", "--source-folder", "packs/kit"); err != nil {
+		t.Fatalf("%v\n%s", err, f.out.String())
+	}
+	packs, _ := project.LoadPacks(root)
+	if len(packs) != 1 || !reflect.DeepEqual(packs[0].Agents, []string{"packs/kit/agents"}) || !reflect.DeepEqual(packs[0].Skills, []string{"packs/kit/skills"}) {
+		t.Fatalf("packs %+v", packs)
+	}
+	if !strings.Contains(f.out.String(), "1 agent(s) and 1 skill(s) from 2 local folder(s)") {
+		t.Errorf("out:\n%s", f.out.String())
+	}
+	f.out.Reset()
+	f.run("pack", "show", "kit")
+	for _, want := range []string{"agent:local:packs/kit/agents/architect", "skill:local:packs/kit/skills/alpha", "local skills: packs/kit/skills"} {
+		if !strings.Contains(f.out.String(), want) {
+			t.Errorf("show lacks %q:\n%s", want, f.out.String())
+		}
+	}
+	f.out.Reset()
+	f.run("pack", "list")
+	if !regexpMatch(`kit\s+2\s`, f.out.String()) {
+		t.Errorf("list:\n%s", f.out.String())
+	}
+	var usage *UsageError
+	if err := f.run("pack", "new", "none", "--source-folder", "packs"); !errors.As(err, &usage) {
+		t.Errorf("a source folder without agents or skills: %v", err)
+	}
+	if packs, _ := project.LoadPacks(root); len(packs) != 1 {
+		t.Errorf("a refused pack must not be created: %+v", packs)
+	}
+}
+
+func TestPackAddAndRemoveLocalFolders(t *testing.T) {
+	f, root := packFake(t)
+	localPack(t, root)
+	f.run("pack", "new", "kit")
+	if err := f.run("pack", "add", "kit", "--agents", "packs/kit/agents", "--skills", filepath.Join(root, "packs/kit/skills"), "--skills", "packs/kit/skills"); err != nil {
+		t.Fatalf("%v\n%s", err, f.out.String())
+	}
+	packs, _ := project.LoadPacks(root)
+	if !reflect.DeepEqual(packs[0].Agents, []string{"packs/kit/agents"}) || !reflect.DeepEqual(packs[0].Skills, []string{"packs/kit/skills"}) {
+		t.Fatalf("packs %+v", packs)
+	}
+	var usage *UsageError
+	for _, args := range [][]string{
+		{"pack", "add", "kit"},
+		{"pack", "add", "kit", "--skills", "missing"},
+		{"pack", "add", "kit", "--skills", filepath.Dir(root)},
+	} {
+		if err := f.run(args...); !errors.As(err, &usage) {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	if err := f.run("pack", "remove", "kit", "--skills", "packs/other"); err == nil {
+		t.Error("removing a folder the pack doesn't have must fail")
+	}
+	if err := f.run("pack", "remove", "kit", "--agents", "packs/kit/agents", "--skills", "packs/kit/skills"); err != nil {
+		t.Fatal(err)
+	}
+	if packs, _ := project.LoadPacks(root); len(packs[0].Agents)+len(packs[0].Skills) != 0 {
+		t.Errorf("packs %+v", packs)
+	}
+}
+
+func TestPackBuildBuildsLocalFoldersAndGoesStaleWithThem(t *testing.T) {
+	f, root := packFake(t)
+	localPack(t, root)
+	f.run("pack", "new", "kit", "--source-folder", "packs/kit")
+	if err := f.run("pack", "build", "--no-validate"); err != nil {
+		t.Fatalf("%v\n%s", err, f.out.String())
+	}
+	ipm := filepath.Join(root, ".ipm")
+	agent, _ := os.ReadFile(filepath.Join(ipm, "plugins/kit/agents/architect.md"))
+	if !strings.Contains(string(agent), "description: \"plans\"") || !strings.HasSuffix(string(agent), "You plan.\n") {
+		t.Errorf("architect.md:\n%s", agent)
+	}
+	if _, err := os.Stat(filepath.Join(ipm, "plugins/kit/skills/alpha/SKILL.md")); err != nil {
+		t.Error("missing the local skill")
+	}
+	if lock, _ := os.ReadFile(filepath.Join(ipm, "ipm.lock")); strings.Contains(string(lock), "local") {
+		t.Errorf("local items must stay out of ipm.lock:\n%s", lock)
+	}
+	scope := project.Scope{Root: root}
+	if !buildCurrent(f.system(), scope) {
+		t.Fatal("the build must be current")
+	}
+	write(t, filepath.Join(root, "packs/kit/skills/beta/SKILL.md"), "---\nname: beta\ndescription: b\n---\nB.\n")
+	if buildCurrent(f.system(), scope) {
+		t.Error("a new local skill must make the build stale")
+	}
+	if err := f.run("pack", "build", "--no-validate"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(ipm, "plugins/kit/skills/beta/SKILL.md")); err != nil {
+		t.Error("the rebuild must pick up the new skill")
 	}
 }

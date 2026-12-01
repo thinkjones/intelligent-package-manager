@@ -79,9 +79,14 @@ func RenderGascity(gp GascityPlan, repos map[string]string) ([]GasFile, []string
 		var w []string
 		switch e.Kind {
 		case GasSkill:
-			got, err = renderSkill(e, src)
+			got, err = renderFolder("skills/"+e.Name, src)
 		case GasAgent:
-			got, w, err = renderAgent(e, src)
+			if info, serr := os.Stat(src); serr == nil && info.IsDir() {
+				// A local agent already in Gas City form: its folder as is.
+				got, err = renderFolder("agents/"+e.Name, src)
+			} else {
+				got, w, err = renderAgent(e, src)
+			}
 		case GasMCP:
 			got, w, err = renderMCP(e, src)
 		default:
@@ -121,8 +126,8 @@ func gasPackToml(gp GascityPlan) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// renderSkill copies every regular file of the skill folder.
-func renderSkill(e GasEntry, src string) ([]GasFile, error) {
+// renderFolder copies every regular file of the folder src to dir.
+func renderFolder(dir, src string) ([]GasFile, error) {
 	var out []GasFile
 	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !d.Type().IsRegular() {
@@ -142,7 +147,7 @@ func renderSkill(e GasEntry, src string) ([]GasFile, error) {
 			return err
 		}
 		rel, _ := filepath.Rel(src, p)
-		out = append(out, GasFile{Path: "skills/" + e.Name + "/" + filepath.ToSlash(rel), Data: data, Mode: info.Mode().Perm()})
+		out = append(out, GasFile{Path: dir + "/" + filepath.ToSlash(rel), Data: data, Mode: info.Mode().Perm()})
 		return nil
 	})
 	return out, err

@@ -64,10 +64,14 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// Pack is one [packs.<name>] table.
+// Pack is one [packs.<name>] table. Agents and Skills are local folders,
+// slash-separated and relative to the scope's root: every agent or skill in
+// one is part of the pack, read when the pack is built.
 type Pack struct {
 	Name        string
 	Description string
+	Agents      []string
+	Skills      []string
 	Items       []string
 	Installs    []Install
 }
@@ -84,13 +88,15 @@ type Install struct {
 type packsFile struct {
 	Packs map[string]struct {
 		Description string    `toml:"description"`
+		Agents      []string  `toml:"agents"`
+		Skills      []string  `toml:"skills"`
 		Items       []string  `toml:"items"`
 		Installs    []Install `toml:"installs"`
 	} `toml:"packs"`
 }
 
-// PacksDigest is a hex SHA-256 over each pack's name, description and items,
-// in name order. Installs are left out, so recording one keeps a build fresh.
+// PacksDigest is a hex SHA-256 over each pack's name, description, local
+// folders and items, in name order. Installs are left out, so recording one keeps a build fresh.
 func PacksDigest(packs []Pack) string {
 	sorted := append([]Pack(nil), packs...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
@@ -99,6 +105,14 @@ func PacksDigest(packs []Pack) string {
 		fmt.Fprintf(h, "pack %q %q %d\n", p.Name, p.Description, len(p.Items))
 		for _, it := range p.Items {
 			fmt.Fprintf(h, "%q\n", it)
+		}
+		// Written only when set, so a pack without local folders keeps the
+		// digest it had before they existed.
+		for _, f := range p.Agents {
+			fmt.Fprintf(h, "agents %q\n", f)
+		}
+		for _, f := range p.Skills {
+			fmt.Fprintf(h, "skills %q\n", f)
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -129,7 +143,14 @@ func LoadPacks(root string) ([]Pack, error) {
 		if !pack.ValidName(name) || pack.Reserved(name) {
 			return nil, fmt.Errorf("%s: pack name %q must start with a letter or digit, use only letters, digits, '.', '_' and '-', and not be one Claude Code reserves", path, name)
 		}
-		out = append(out, Pack{Name: name, Description: p.Description, Items: p.Items, Installs: p.Installs})
+		for _, f := range append(append([]string{}, p.Agents...), p.Skills...) {
+			// A folder is read at build time, so a teammate's ipm.toml must
+			// not be able to name one outside the project.
+			if f == "" || strings.Contains(f, `\`) || !filepath.IsLocal(filepath.FromSlash(f)) {
+				return nil, fmt.Errorf("%s: pack %s: local folder %q must be a relative path inside the folder holding ipm.toml", path, name, f)
+			}
+		}
+		out = append(out, Pack{Name: name, Description: p.Description, Agents: p.Agents, Skills: p.Skills, Items: p.Items, Installs: p.Installs})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -153,7 +174,21 @@ func SavePacks(root string, packs []Pack) error {
 	var b strings.Builder
 	b.WriteString("# ipm packs: each becomes a Claude Code plugin under .ipm/plugins/ when you run `ipm pack build`.\n")
 	for _, p := range sorted {
-		fmt.Fprintf(&b, "\n[packs.%s]\ndescription = %q\nitems = [\n", tomlKey(p.Name), p.Description)
+		fmt.Fprintf(&b, "\n[packs.%s]\ndescription = %q\n", tomlKey(p.Name), p.Description)
+		for _, l := range []struct {
+			key     string
+			folders []string
+		}{{"agents", p.Agents}, {"skills", p.Skills}} {
+			if len(l.folders) == 0 {
+				continue
+			}
+			quoted := make([]string, len(l.folders))
+			for i, f := range l.folders {
+				quoted[i] = fmt.Sprintf("%q", f)
+			}
+			fmt.Fprintf(&b, "%s = [%s]\n", l.key, strings.Join(quoted, ", "))
+		}
+		b.WriteString("items = [\n")
 		for _, it := range p.Items {
 			fmt.Fprintf(&b, "  %q,\n", it)
 		}

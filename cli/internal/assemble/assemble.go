@@ -132,6 +132,10 @@ func check(it project.LockItem) error {
 	if it.Path != "" && it.Path != "." && (strings.Contains(it.Path, `\`) || !filepath.IsLocal(filepath.FromSlash(it.Path))) {
 		return fmt.Errorf("path %q is outside its repo", it.Path)
 	}
+	if IsLocal(it) {
+		// Read from the project's own folders: there is no commit to pin.
+		return nil
+	}
 	// An external plugin is pinned by its upstream entry, not a commit here.
 	external := it.Type == catalog.TypePlugin && it.Path == "" && strings.Contains(it.ID, "#")
 	if (it.SHA != "" || !external) && !commitRE.MatchString(it.SHA) {
@@ -291,8 +295,10 @@ func Build(packs []project.Pack, items map[string]project.LockItem) (Plan, error
 				}
 				skills[base] = it.ID
 			}
-			if err := pin(it); err != nil {
-				return err
+			if !IsLocal(it) {
+				if err := pin(it); err != nil {
+					return err
+				}
 			}
 			dir, ext := map[string]string{catalog.TypeSkill: "skills", catalog.TypeAgent: "agents", catalog.TypeCommand: "commands"}[it.Type], ".md"
 			if it.Type == catalog.TypeSkill {
@@ -396,6 +402,8 @@ func wholePlugin(packName string, it project.LockItem) (any, error) {
 // Place clears pluginDir and puts each planned file there from its repo's
 // folder in repos (alias → folder holding the repo at its pinned commit),
 // linking with link (os.Link in production) and copying when linking fails.
+// A local item is always copied, and a local Gas City agent folder is written
+// as the Claude Code agent file it stands for.
 func Place(p PackPlan, repos map[string]string, pluginDir string, link func(oldname, newname string) error) error {
 	if err := os.RemoveAll(pluginDir); err != nil {
 		return err
@@ -406,6 +414,23 @@ func Place(p PackPlan, repos map[string]string, pluginDir string, link func(oldn
 			return err
 		}
 		dst := filepath.Join(pluginDir, filepath.FromSlash(f.To))
+		link := link
+		if IsLocal(f.Item) {
+			link = noLink
+		}
+		if info, err := os.Stat(src); err == nil && info.IsDir() && !f.Dir {
+			data, err := claudeAgent(src, strings.TrimSuffix(path.Base(f.To), ".md"))
+			if err != nil {
+				return fmt.Errorf("%s: %v", f.Item.ID, err)
+			}
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(dst, data, 0o644); err != nil {
+				return err
+			}
+			continue
+		}
 		if !f.Dir {
 			if err := put(src, dst, link); err != nil {
 				return err
