@@ -89,8 +89,8 @@ func scopeRepoFolders(sys System, scope project.Scope, repos map[string]string) 
 // current packs, lock and ipm version.
 func buildCurrent(sys System, scope project.Scope) bool {
 	dir := scope.IPMDir()
-	for _, rel := range []string{"plugins", filepath.Join(".claude-plugin", "marketplace.json")} {
-		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+	for _, p := range []string{filepath.Join(dir, "plugins"), marketplace.Path(scope.Root)} {
+		if _, err := os.Stat(p); err != nil {
 			return false
 		}
 	}
@@ -121,7 +121,9 @@ type pluginJSON struct {
 var unsafeName = regexp.MustCompile(`[^a-z0-9._-]+`)
 
 // runBuild builds every pack in the scope's ipm.toml into a plugin under
-// .ipm/plugins and writes .ipm's marketplace. Nothing is written until every
+// .ipm/plugins and writes the marketplace beside ipm.toml, in
+// .claude-plugin/marketplace.json, so the folder (a repo, once committed) is
+// the marketplace. Nothing is written until every
 // item resolves.
 func runBuild(sys System, global, update, noValidate bool) error {
 	return build(sys, global, update, noValidate, true)
@@ -171,12 +173,17 @@ func build(sys System, global, update, noValidate, hints bool) error {
 		fmt.Fprintf(sys.Stdout, "%s %s\n", warn, w)
 	}
 
+	mpPath := marketplace.Path(scope.Root)
+	if _, err := os.Stat(mpPath); err == nil && !marketplace.IsOurs(mpPath) {
+		return fmt.Errorf("%s exists and was not written by ipm — ipm pack build writes the packs' marketplace there; move that file, or keep ipm.toml in another folder", mpPath)
+	}
 	repos, err := scopeRepoFolders(sys, scope, plan.Repos)
 	if err != nil {
 		return err
 	}
-	// Builds before the pin store fetched repos into .ipm itself.
-	for _, old := range []string{"package.json", "pnpm-lock.yaml", ".pnpmfile.cjs", "node_modules"} {
+	// Older builds fetched repos into .ipm itself, and wrote the marketplace
+	// there.
+	for _, old := range []string{"package.json", "pnpm-lock.yaml", ".pnpmfile.cjs", "node_modules", ".claude-plugin"} {
 		if err := os.RemoveAll(filepath.Join(dir, old)); err != nil {
 			return err
 		}
@@ -184,7 +191,7 @@ func build(sys System, global, update, noValidate, hints bool) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(project.StampFile+"\nplugins/\nplugins.tmp/\n.gascity/\nmuse/\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(project.StampFile+"\nplugins.tmp/\n.gascity/\nmuse/\n"), 0o644); err != nil {
 		return err
 	}
 
@@ -219,7 +226,7 @@ func build(sys System, global, update, noValidate, hints bool) error {
 		if err := writeJSON(filepath.Join(pluginDir, ".claude-plugin", "plugin.json"), pj); err != nil {
 			return err
 		}
-		entries = append(entries, marketplace.Entry{Name: pp.Name, Description: pp.Description, Source: "./plugins/" + pp.Name,
+		entries = append(entries, marketplace.Entry{Name: pp.Name, Description: pp.Description, Source: "./.ipm/plugins/" + pp.Name,
 			Tags: []string{marketplace.OwnerTag, pp.Name}})
 		entries = append(entries, pp.Deps...)
 		names = append(names, pp.Name)
@@ -236,7 +243,7 @@ func build(sys System, global, update, noValidate, hints bool) error {
 	}
 	name := marketName(scope)
 	m := marketplace.Build(entries, names, marketplace.Options{Name: name, Owner: owner, Description: "ipm packs: " + strings.Join(names, ", ")})
-	if err := marketplace.Write(filepath.Join(dir, ".claude-plugin", "marketplace.json"), m); err != nil {
+	if err := marketplace.Write(mpPath, m); err != nil {
 		return err
 	}
 	if err := project.SaveLock(dir, assemble.WithoutLocal(items)); err != nil {
@@ -247,7 +254,7 @@ func build(sys System, global, update, noValidate, hints bool) error {
 		fmt.Fprintln(sys.Stdout, "validate: skipped (--no-validate)")
 	} else if _, err := sys.LookPath("claude"); err != nil {
 		fmt.Fprintln(sys.Stdout, "validate: skipped (claude not on PATH)")
-	} else if out, err := sys.Output(scope.Root, "claude", "plugin", "validate", "--strict", dir); err != nil {
+	} else if out, err := sys.Output(scope.Root, "claude", "plugin", "validate", "--strict", mpPath); err != nil {
 		fmt.Fprintln(sys.Stdout, strings.TrimSpace(out))
 		fmt.Fprintf(sys.Stdout, "%s claude plugin validate --strict failed\n", bad)
 		return &ExitError{Code: 1}
@@ -264,7 +271,7 @@ func build(sys System, global, update, noValidate, hints bool) error {
 	if !hints {
 		return nil
 	}
-	fmt.Fprintf(sys.Stdout, "\nInstall in Claude Code: ipm install claude\nOr wire it yourself:\n  claude plugin marketplace add %s\n", dir)
+	fmt.Fprintf(sys.Stdout, "\nInstall in Claude Code: ipm install claude\nOr wire it yourself:\n  claude plugin marketplace add %s\n", scope.Root)
 	return nil
 }
 

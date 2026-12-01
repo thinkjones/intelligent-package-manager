@@ -219,7 +219,7 @@ Like global packs, global installs listed from a project are read-only: `enter`,
    ```text
    Install csharp-sdlc to Claude Code — project scope in /work
      ipm pack build
-     claude plugin marketplace add /work/.ipm --scope project
+     claude plugin marketplace add /work --scope project
      claude plugin install csharp-sdlc@work-ipm --scope project
    y install · esc cancel
    ```

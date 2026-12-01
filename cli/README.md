@@ -27,7 +27,7 @@ ipm pack add <pack> <id>… [-g]                add catalog items: skills, agent
 ipm pack remove <pack> <id>… [-g]             remove items
 ipm pack list [-g]                            PACK, ITEMS, DESCRIPTION
 ipm pack show <pack> [-g]                     TYPE, NAME, REPO, ★, ID of each item, then where the pack is installed
-ipm pack build [-g] [--update] [--no-validate]   build each pack into .ipm/plugins/<pack>/ and .ipm/.claude-plugin/marketplace.json,
+ipm pack build [-g] [--update] [--no-validate]   build each pack into .ipm/plugins/<pack>/ and .claude-plugin/marketplace.json,
                                reading repos from your synced sources, else $IPM_HOME/pinned (fetched by pnpm once per commit),
                                then claude plugin validate --strict; --update re-pins to the current catalog; writes .ipm/build.stamp
 ipm install claude [pack] [-s|--scope user|project|local] [-p|--path DIR] [-g] [--update] [--dry-run]

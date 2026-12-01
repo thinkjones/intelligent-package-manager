@@ -66,15 +66,15 @@ func TestInstallClaudeDryRun(t *testing.T) {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}
 	out := f.out.String()
-	if !strings.Contains(out, "$ claude plugin marketplace add "+filepath.Join(root, ".ipm")) || !strings.Contains(out, "$ claude plugin install kit@work-ipm --scope project") {
+	if !strings.Contains(out, "$ claude plugin marketplace add "+root+" ") || !strings.Contains(out, "$ claude plugin install kit@work-ipm --scope project") {
 		t.Errorf("output:\n%s", out)
 	}
 	if runs := claudeRuns(f); len(runs) != 0 || builds(f) != 0 {
 		t.Errorf("a dry run runs nothing: %v, %d builds", runs, builds(f))
 	}
-	for _, rel := range []string{"plugins", ".claude-plugin", project.StampFile} {
-		if _, err := os.Stat(filepath.Join(root, ".ipm", rel)); err == nil {
-			t.Errorf("a dry run wrote .ipm/%s", rel)
+	for _, rel := range []string{".ipm/plugins", ".claude-plugin", ".ipm/" + project.StampFile} {
+		if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
+			t.Errorf("a dry run wrote %s", rel)
 		}
 	}
 	if after, _ := os.ReadFile(filepath.Join(root, project.File)); string(after) != string(before) {

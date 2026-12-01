@@ -136,10 +136,10 @@ ipm install claude my-pack
 
 `ipm install claude` builds the pack when `.ipm/` is out of date, then runs `claude plugin marketplace add` and `claude plugin install` for this project (`--scope user` or `local` choose another scope; `--dry-run` prints the commands without running them). It records the install in `ipm.toml`, so a bare `ipm install` later reinstalls everything recorded. The skill is available as `my-pack:test-driven-development`.
 
-To wire it yourself instead: `claude plugin marketplace add ./.ipm`, then in Claude Code `/plugin install my-pack@<project folder>-ipm`.
+To wire it yourself instead: `claude plugin marketplace add .` (the project folder: `ipm pack build` writes the marketplace to its `.claude-plugin/marketplace.json`), then in Claude Code `/plugin install my-pack@<project folder>-ipm`.
 
 {: .note }
-Adding a marketplace changes your Claude Code configuration. To try it without that, point `CLAUDE_CONFIG_DIR` at an empty folder first: `CLAUDE_CONFIG_DIR=$(mktemp -d) claude plugin marketplace add ./.ipm`.
+Adding a marketplace changes your Claude Code configuration. To try it without that, point `CLAUDE_CONFIG_DIR` at an empty folder first: `CLAUDE_CONFIG_DIR=$(mktemp -d) claude plugin marketplace add .`.
 
 ## Next
 

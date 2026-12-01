@@ -37,7 +37,7 @@ validate: ok
 
 Install in Claude Code: ipm install claude
 Or wire it yourself:
-  claude plugin marketplace add ./.ipm
+  claude plugin marketplace add .
 ```
 
 In Claude Code the skill, agent and command load as `csharp-sdlc:<name>`, and the Stripe plugin comes along as a pinned dependency.

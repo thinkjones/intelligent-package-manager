@@ -485,7 +485,7 @@ func (in tuiInstaller) Plan(pack string, t tui.Target) (tui.Target, []string, er
 		if err != nil {
 			return t, nil, err
 		}
-		cmds, err := planDeploy(in.sys, scope.IPMDir(), marketName(scope), pack, target)
+		cmds, err := planDeploy(in.sys, scope.Root, marketName(scope), pack, target)
 		if err != nil {
 			return t, nil, err
 		}

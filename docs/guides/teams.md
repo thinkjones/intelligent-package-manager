@@ -19,13 +19,16 @@ Commit a pack so everyone on the project builds the same plugin, at the same com
 | --- | --- | --- |
 | `ipm.toml` | Yes | The packs, the items in them and where each pack is installed (`[[packs.<name>.installs]]`) |
 | `.ipm/ipm.lock` | Yes | Every item resolved to a repo, path and commit |
-| `.ipm/.claude-plugin/marketplace.json` | Yes | The marketplace Claude Code reads |
+| `.claude-plugin/marketplace.json` | Yes | The marketplace Claude Code reads, at the project's root so the repo itself is a marketplace |
+| `.ipm/plugins/` | Yes | The built plugins the marketplace lists, so anyone can install a pack without ipm |
 | `.ipm/.gitignore` | Yes | Keeps the next three rows out |
-| `.ipm/build.stamp` | No | A hash of the packs, the lock and the ipm version that describes your local `.ipm/plugins/`; it changes with the ipm version, so each teammate keeps their own |
-| `.ipm/plugins/` | No | Built by `ipm pack build` |
+| `.ipm/build.stamp` | No | A hash of the packs, the lock and the ipm version that describes your build; it changes with the ipm version, so each teammate keeps their own |
 | `.ipm/.gascity/` | No | Gas City pack folders written by `ipm install gascity`; a bare `ipm install` writes them again from the records in `ipm.toml` |
+| `.ipm/muse/` | No | Muse copies written by `ipm install muse` |
 
-`ipm pack build` writes `.ipm/.gitignore` for you. Older versions of ipm also wrote `.ipm/package.json`, `.ipm/pnpm-lock.yaml`, `.ipm/.pnpmfile.cjs` and `.ipm/node_modules/`; `ipm pack build` now removes them, so commit their removal.
+`ipm pack build` writes `.ipm/.gitignore` for you. Older versions of ipm also wrote `.ipm/package.json`, `.ipm/pnpm-lock.yaml`, `.ipm/.pnpmfile.cjs` and `.ipm/node_modules/`, and put the marketplace in `.ipm/.claude-plugin/` with `.ipm/plugins/` ignored; `ipm pack build` now removes the old files, so commit their removal along with the new marketplace and plugins.
+
+The files in `.ipm/plugins/` are copies of other people's skills, agents and commands. Committing them redistributes those files, so check that each repo's licence allows it, above all when the repo is public. Whole plugins are not copied: the marketplace points at their own repo, pinned to a commit.
 
 ## What a teammate does
 
@@ -36,10 +39,20 @@ ipm install claude my-pack
 
 Or, to build without installing, `ipm pack build`; a bare `ipm install` replays the installs recorded in `ipm.toml`.
 
+### Without ipm
+
+Because the marketplace and the built plugins are committed, the repo is a Claude Code marketplace by itself. Anyone can install a pack with Claude Code alone:
+
+```bash
+claude plugin marketplace add owner/repo     # or the path of a clone
+```
+
+then, in Claude Code, `/plugin install my-pack@<project folder>-ipm`. They get the pack as last built and committed; whole plugins come from their own repos at the pinned commits.
+
 They need `ipm`, but not your sources or your catalog: `ipm pack build` builds from `ipm.toml` and `.ipm/ipm.lock` alone, so they get the same items at exactly the commits in the lock. Repos come from their own home: their synced sources when they are at the locked commits, else `$IPM_HOME/pinned`, which needs pnpm 12.16+ (or Node) the first time a commit is fetched.
 
 {: .note }
-Two things in the build come from the person running it: the plugin and marketplace owner (their `git config user.name`) and the marketplace name (`<project folder>-ipm`). A teammate's build can therefore show a small diff in `.ipm/.claude-plugin/marketplace.json`; the plugin content is the same. Cloning into a folder with the same name keeps the `/plugin install` command the same for everyone.
+Two things in the build come from the person running it: the plugin and marketplace owner (their `git config user.name`) and the marketplace name (`<project folder>-ipm`). A teammate's build can therefore show a small diff in `.claude-plugin/marketplace.json` and each pack's `.ipm/plugins/<pack>/.claude-plugin/plugin.json`; the rest of the plugin is the same. Cloning into a folder with the same name keeps the `/plugin install` command the same for everyone.
 
 ## Changing the pack
 
