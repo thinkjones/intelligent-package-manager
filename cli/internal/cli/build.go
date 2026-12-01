@@ -32,8 +32,13 @@ func newPackBuildCmd(sys System, global *bool) *cobra.Command {
 	return cmd
 }
 
-// buildStamp is a hex SHA-256 over the packs, the lock and ipm's version: what
-// a build is made from.
+// buildFormat changes when what a build writes changes shape, so a build by
+// an older ipm is stale even when the version doesn't say so (every build
+// from a checkout is "dev"). 2: the marketplace points at files in place.
+const buildFormat = "2"
+
+// buildStamp is a hex SHA-256 over the packs, the lock, ipm's version and the
+// build format: what a build is made from.
 func buildStamp(scope project.Scope, version string) (string, error) {
 	packs, err := project.LoadPacks(scope.Root)
 	if err != nil {
@@ -49,6 +54,8 @@ func buildStamp(scope project.Scope, version string) (string, error) {
 	h.Write(lock)
 	h.Write([]byte{0})
 	h.Write([]byte(version))
+	h.Write([]byte{0})
+	h.Write([]byte(buildFormat))
 	// Local folders have no commit to pin, so their files are hashed: an
 	// edit, a new skill or a deleted one makes the build stale. Packs
 	// without any keep the stamp they had.
@@ -121,9 +128,10 @@ type pluginJSON struct {
 var unsafeName = regexp.MustCompile(`[^a-z0-9._-]+`)
 
 // runBuild builds every pack in the scope's ipm.toml into a plugin under
-// .ipm/plugins and writes the marketplace beside ipm.toml, in
-// .claude-plugin/marketplace.json, so the folder (a repo, once committed) is
-// the marketplace. Nothing is written until every
+// .ipm/plugins (git-ignored: Muse Code installs from it) and writes the
+// marketplace beside ipm.toml, in .claude-plugin/marketplace.json, pointing
+// at every file where it is, so the folder (a repo, once committed) is the
+// marketplace. Nothing is written until every
 // item resolves.
 func runBuild(sys System, global, update, noValidate bool) error {
 	return build(sys, global, update, noValidate, true)
@@ -191,7 +199,7 @@ func build(sys System, global, update, noValidate, hints bool) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(project.StampFile+"\nplugins.tmp/\n.gascity/\nmuse/\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(project.StampFile+"\nplugins/\nplugins.tmp/\n.gascity/\nmuse/\n"), 0o644); err != nil {
 		return err
 	}
 
@@ -208,6 +216,7 @@ func build(sys System, global, update, noValidate, hints bool) error {
 	defer func() { _ = os.RemoveAll(staging) }()
 	var entries []any
 	var names []string
+	published := map[string]string{} // marketplace entry name → its pack
 	for _, pp := range plan.Packs {
 		if pp.Description == "" {
 			pp.Description = defaultDescription(pp.Name)
@@ -226,9 +235,24 @@ func build(sys System, global, update, noValidate, hints bool) error {
 		if err := writeJSON(filepath.Join(pluginDir, ".claude-plugin", "plugin.json"), pj); err != nil {
 			return err
 		}
-		entries = append(entries, marketplace.Entry{Name: pp.Name, Description: pp.Description, Source: "./.ipm/plugins/" + pp.Name,
-			Tags: []string{marketplace.OwnerTag, pp.Name}})
-		entries = append(entries, pp.Deps...)
+		// The marketplace points at each file where it is, never at
+		// .ipm, which is git-ignored: a clone of the project is the
+		// marketplace.
+		packEntries, warns, err := assemble.ClaudeEntries(pp, repos)
+		if err != nil {
+			return err
+		}
+		for _, w := range warns {
+			fmt.Fprintf(sys.Stdout, "%s %s: %s\n", warn, pp.Name, w)
+		}
+		for _, e := range packEntries {
+			name := entryName(e)
+			if prev, clash := published[name]; clash {
+				return fmt.Errorf("pack %s would publish %q, already published by pack %s — rename a pack", pp.Name, name, prev)
+			}
+			published[name] = pp.Name
+		}
+		entries = append(entries, packEntries...)
 		names = append(names, pp.Name)
 		fmt.Fprintf(sys.Stdout, "%s %s: %d item(s), %d plugin dependency(ies)\n", ok, pp.Name, len(pp.Files), len(pp.Deps))
 	}
@@ -273,6 +297,15 @@ func build(sys System, global, update, noValidate, hints bool) error {
 	}
 	fmt.Fprintf(sys.Stdout, "\nInstall in Claude Code: ipm install claude\nOr wire it yourself:\n  claude plugin marketplace add %s\n", scope.Root)
 	return nil
+}
+
+// entryName is a marketplace entry's name: an Entry, or an upstream entry
+// kept as a map.
+func entryName(e any) string {
+	if m, ok := e.(map[string]any); ok {
+		return fmt.Sprint(m["name"])
+	}
+	return e.(marketplace.Entry).Name
 }
 
 func writeJSON(path string, v any) error {

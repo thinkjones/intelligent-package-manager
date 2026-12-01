@@ -1369,12 +1369,31 @@ func TestPackBuildBuildsPlugin(t *testing.T) {
 		!reflect.DeepEqual(pj["dependencies"], []any{"kit-e"}) || len(items) != 2 {
 		t.Errorf("plugin.json:\n%s", data)
 	}
+	// The marketplace points at the files where they are, never into .ipm:
+	// the pack loads nothing itself and depends on o/r's picks, pinned, and
+	// on its whole plugin.
 	mp, _ := os.ReadFile(filepath.Join(root, ".claude-plugin", "marketplace.json"))
-	if !strings.Contains(string(mp), `"./.ipm/plugins/kit"`) || !strings.Contains(string(mp), `"kit-e"`) || !strings.Contains(string(mp), `"work-ipm"`) {
-		t.Errorf("marketplace.json:\n%s", mp)
+	var m struct {
+		Name    string           `json:"name"`
+		Plugins []map[string]any `json:"plugins"`
+	}
+	json.Unmarshal(mp, &m)
+	if m.Name != "work-ipm" || len(m.Plugins) != 3 || strings.Contains(string(mp), ".ipm") {
+		t.Fatalf("marketplace.json:\n%s", mp)
+	}
+	kit, dep := m.Plugins[0], m.Plugins[1]
+	if kit["name"] != "kit" || kit["source"] != "./.claude-plugin" || kit["strict"] != false || !reflect.DeepEqual(kit["dependencies"], []any{"kit-r", "kit-e"}) {
+		t.Errorf("pack entry %v", kit)
+	}
+	wantSrc := map[string]any{"source": "git-subdir", "url": "o/r", "path": "p", "sha": installSHA}
+	if dep["name"] != "kit-r" || !reflect.DeepEqual(dep["source"], wantSrc) || !reflect.DeepEqual(dep["skills"], []any{"./skills/s1"}) || !reflect.DeepEqual(dep["agents"], []any{"./agents/rev.md"}) {
+		t.Errorf("o/r entry %v", dep)
+	}
+	if m.Plugins[2]["name"] != "kit-e" {
+		t.Errorf("whole plugin %v", m.Plugins[2])
 	}
 	gi, _ := os.ReadFile(filepath.Join(ipm, ".gitignore"))
-	if string(gi) != "build.stamp\nplugins.tmp/\n.gascity/\nmuse/\n" {
+	if string(gi) != "build.stamp\nplugins/\nplugins.tmp/\n.gascity/\nmuse/\n" {
 		t.Errorf(".gitignore %q", gi)
 	}
 	if _, err := os.Stat(filepath.Join(ipm, ".claude-plugin")); !os.IsNotExist(err) {
@@ -2740,6 +2759,19 @@ func TestPackBuildBuildsLocalFoldersAndGoesStaleWithThem(t *testing.T) {
 	}
 	if lock, _ := os.ReadFile(filepath.Join(ipm, "ipm.lock")); strings.Contains(string(lock), "local") {
 		t.Errorf("local items must stay out of ipm.lock:\n%s", lock)
+	}
+	// The marketplace lists the local skill where it is; the Gas City agent
+	// has no Claude agent file there, so it is left out.
+	mp, _ := os.ReadFile(filepath.Join(root, ".claude-plugin", "marketplace.json"))
+	var m struct {
+		Plugins []map[string]any `json:"plugins"`
+	}
+	json.Unmarshal(mp, &m)
+	if len(m.Plugins) != 1 || m.Plugins[0]["source"] != "./packs/kit/skills" || !reflect.DeepEqual(m.Plugins[0]["skills"], []any{"./alpha"}) || m.Plugins[0]["agents"] != nil {
+		t.Errorf("marketplace.json:\n%s", mp)
+	}
+	if !strings.Contains(f.out.String(), "kit: left out agent:local:packs/kit/agents/architect from the Claude marketplace: a Gas City agent has no Claude agent file to point at") {
+		t.Errorf("out:\n%s", f.out.String())
 	}
 	scope := project.Scope{Root: root}
 	if !buildCurrent(f.system(), scope) {

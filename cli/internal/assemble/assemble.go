@@ -246,6 +246,23 @@ func slug(s string) string {
 	return strings.Trim(unsafe.ReplaceAllString(strings.ToLower(s), "-"), "-.")
 }
 
+// entrySlug is s as the part of a marketplace entry name ipm adds after a
+// pack's name, without the words claude and anthropic: `claude plugin
+// validate` fails a name holding either, as passing for one of Anthropic's
+// own ("claude-seo" gives "seo").
+func entrySlug(s string) string {
+	var words []string
+	for _, w := range strings.Split(slug(s), "-") {
+		if w != "" && w != "claude" && w != "anthropic" && w != "anthropics" {
+			words = append(words, w)
+		}
+	}
+	if len(words) == 0 {
+		return "plugin"
+	}
+	return strings.Join(words, "-")
+}
+
 // PinSpec is the pnpm specifier for an item's repo at its commit.
 func PinSpec(it project.LockItem) string {
 	if ownerRepo.MatchString(it.Repo) {
@@ -379,7 +396,7 @@ func DuplicateSkill(pack, id, name, first string) string {
 // <pack>-<slug>: a local plugin pinned by git-subdir; an inline or external
 // one as its upstream entry, with an inline one's relative source pinned.
 func wholePlugin(packName string, it project.LockItem) (any, error) {
-	name := packName + "-" + slug(it.Name)
+	name := packName + "-" + entrySlug(it.Name)
 	tags := []string{marketplace.OwnerTag, packName}
 	if it.Source == "" {
 		p := it.Path
