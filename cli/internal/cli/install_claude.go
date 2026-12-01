@@ -53,14 +53,15 @@ func cleanTarget(t claudeTarget, cwd, home string) (claudeTarget, error) {
 }
 
 // planDeploy is the claude commands that install pack from the marketplace
-// mp built in ipmDir at target t: always declare the marketplace at the
-// target's scope (claude accepts a repeat), refresh it when claude already
-// knows it, then install the pack, or update it when it is already
-// installed there. It runs before the build, so it needs no built files.
-func planDeploy(sys System, ipmDir, mp, pack string, t claudeTarget) ([]claudeCmd, error) {
+// mp built in the folder root (its .claude-plugin/marketplace.json) at target
+// t: always declare the marketplace at the target's scope (claude accepts a
+// repeat), refresh it when claude already knows it, then install the pack,
+// or update it when it is already installed there. It runs before the build,
+// so it needs no built files.
+func planDeploy(sys System, root, mp, pack string, t claudeTarget) ([]claudeCmd, error) {
 	dir := t.Path
 	if dir == "" {
-		dir = filepath.Dir(ipmDir)
+		dir = root
 	}
 	var marketplaces []struct {
 		Name string `json:"name"`
@@ -78,16 +79,18 @@ func planDeploy(sys System, ipmDir, mp, pack string, t claudeTarget) ([]claudeCm
 		return nil, err
 	}
 	id := pack + "@" + mp
-	cmds := []claudeCmd{{dir, []string{"plugin", "marketplace", "add", ipmDir, "--scope", t.Scope}}}
+	cmds := []claudeCmd{{dir, []string{"plugin", "marketplace", "add", root, "--scope", t.Scope}}}
 	for _, m := range marketplaces {
 		if m.Name != mp {
 			continue
 		}
 		// Another project with the same folder name built a marketplace of
 		// the same name; adding ours would repoint it, and every plugin
-		// installed from it, at this project.
-		if m.Path != "" && !samePath(m.Path, ipmDir) {
-			return nil, fmt.Errorf("Claude Code already has a marketplace named %s, from %s — installing %s would repoint it and every plugin installed from it; rename this project's folder, or remove the other with `claude plugin marketplace remove %s`", mp, m.Path, ipmDir, mp)
+		// installed from it, at this project. Builds before the marketplace
+		// moved to the root put it in root/.ipm: adding root repoints it,
+		// and its plugins with it.
+		if m.Path != "" && !samePath(m.Path, root) && !samePath(m.Path, filepath.Join(root, ".ipm")) {
+			return nil, fmt.Errorf("Claude Code already has a marketplace named %s, from %s — installing %s would repoint it and every plugin installed from it; rename this project's folder, or remove the other with `claude plugin marketplace remove %s`", mp, m.Path, root, mp)
 		}
 		cmds = append(cmds, claudeCmd{dir, []string{"plugin", "marketplace", "update", mp}})
 		break
@@ -144,7 +147,7 @@ func installClaude(sys System, scope project.Scope, pack string, in project.Inst
 		return "", err
 	}
 	if o.DryRun {
-		cmds, err := planDeploy(sys, scope.IPMDir(), marketName(scope), pack, t)
+		cmds, err := planDeploy(sys, scope.Root, marketName(scope), pack, t)
 		if err != nil {
 			return "", err
 		}
@@ -156,7 +159,7 @@ func installClaude(sys System, scope project.Scope, pack string, in project.Inst
 	if err := ensureBuilt(sys, scope, o, out); err != nil {
 		return "", err
 	}
-	cmds, err := planDeploy(sys, scope.IPMDir(), marketName(scope), pack, t)
+	cmds, err := planDeploy(sys, scope.Root, marketName(scope), pack, t)
 	if err != nil {
 		return "", err
 	}

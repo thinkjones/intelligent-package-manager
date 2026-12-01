@@ -193,6 +193,8 @@ Start with `ipm doctor`: it checks everything `ipm` depends on and says what to 
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `claude plugin marketplace add .ipm` is rejected | Use a path Claude Code reads as local: `./.ipm`, or an absolute path. |
+| `claude plugin marketplace add <folder>` is rejected | Use a path Claude Code reads as local, such as `.`, `./work` or an absolute path; a bare `work` reads as a GitHub repo. |
+| `ipm pack build` says ``<project>/.claude-plugin/marketplace.json exists and was not written by ipm`` | The project already has a marketplace of its own, where ipm writes its packs' marketplace. Move that file, or keep `ipm.toml` in another folder (a subfolder works: ipm uses the nearest folder holding an `ipm.toml`). |
+| Claude Code still lists the marketplace from `<project>/.ipm` | Builds before the marketplace moved to the project's root put it there. The next `ipm install claude` adds it from the root, which repoints it and the packs installed from it; or run `claude plugin marketplace add <project>` yourself. |
 | A picked item doesn't appear after a rebuild | Run `/plugin marketplace update <marketplace>` in Claude Code, then reinstall the pack. |
 | You want to try a build without changing your Claude config | Use a throwaway config: `CLAUDE_CONFIG_DIR=$(mktemp -d) claude …`. |

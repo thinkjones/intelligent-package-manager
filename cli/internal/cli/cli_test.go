@@ -1369,19 +1369,53 @@ func TestPackBuildBuildsPlugin(t *testing.T) {
 		!reflect.DeepEqual(pj["dependencies"], []any{"kit-e"}) || len(items) != 2 {
 		t.Errorf("plugin.json:\n%s", data)
 	}
-	mp, _ := os.ReadFile(filepath.Join(ipm, ".claude-plugin", "marketplace.json"))
-	if !strings.Contains(string(mp), `"./plugins/kit"`) || !strings.Contains(string(mp), `"kit-e"`) || !strings.Contains(string(mp), `"work-ipm"`) {
+	mp, _ := os.ReadFile(filepath.Join(root, ".claude-plugin", "marketplace.json"))
+	if !strings.Contains(string(mp), `"./.ipm/plugins/kit"`) || !strings.Contains(string(mp), `"kit-e"`) || !strings.Contains(string(mp), `"work-ipm"`) {
 		t.Errorf("marketplace.json:\n%s", mp)
 	}
 	gi, _ := os.ReadFile(filepath.Join(ipm, ".gitignore"))
-	if string(gi) != "build.stamp\nplugins/\nplugins.tmp/\n.gascity/\nmuse/\n" {
+	if string(gi) != "build.stamp\nplugins.tmp/\n.gascity/\nmuse/\n" {
 		t.Errorf(".gitignore %q", gi)
+	}
+	if _, err := os.Stat(filepath.Join(ipm, ".claude-plugin")); !os.IsNotExist(err) {
+		t.Errorf("the marketplace is written in .ipm too: %v", err)
 	}
 	if !strings.Contains(f.out.String(), "plugin:o/r#e is not pinned upstream") {
 		t.Errorf("want the unpinned warning:\n%s", f.out.String())
 	}
-	if !strings.Contains(f.out.String(), "claude plugin marketplace add "+ipm) || !strings.Contains(f.out.String(), "ipm install claude") {
+	if !strings.Contains(f.out.String(), "claude plugin marketplace add "+root+"\n") || !strings.Contains(f.out.String(), "ipm install claude") {
 		t.Errorf("hints:\n%s", f.out.String())
+	}
+}
+
+func TestPackBuildMovesTheMarketplaceToTheRoot(t *testing.T) {
+	f, root := installFake(t)
+	old := filepath.Join(root, ".ipm", ".claude-plugin", "marketplace.json")
+	write(t, old, "{}\n")
+	if err := f.run("pack", "build"); err != nil {
+		t.Fatalf("%v\n%s", err, f.out.String())
+	}
+	if _, err := os.Stat(filepath.Dir(old)); !os.IsNotExist(err) {
+		t.Errorf("an older build's marketplace stays: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude-plugin", "marketplace.json")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPackBuildRefusesAMarketplaceNotOurs(t *testing.T) {
+	f, root := installFake(t)
+	mine := filepath.Join(root, ".claude-plugin", "marketplace.json")
+	const theirs = `{"name":"mine","plugins":[{"name":"p","source":"./p"}]}` + "\n"
+	write(t, mine, theirs)
+	if err := f.run("pack", "build"); err == nil || !strings.Contains(err.Error(), mine+" exists and was not written by ipm") {
+		t.Errorf("got %v", err)
+	}
+	if data, _ := os.ReadFile(mine); string(data) != theirs {
+		t.Errorf("the file was replaced:\n%s", data)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".ipm", "plugins")); !os.IsNotExist(err) {
+		t.Errorf("a refused build wrote plugins: %v", err)
 	}
 }
 
@@ -1625,7 +1659,7 @@ func TestPackBuildValidates(t *testing.T) {
 	if err := f.run("pack", "build"); err != nil {
 		t.Fatal(err)
 	}
-	if callWith(f, "claude plugin validate --strict "+filepath.Join(root, ".ipm")) == "" {
+	if callWith(f, "claude plugin validate --strict "+filepath.Join(root, ".claude-plugin", "marketplace.json")) == "" {
 		t.Errorf("calls %v", f.calls)
 	}
 	f.results["claude plug"] = result{"✘ Validation failed", errors.New("exit 1")}
@@ -1642,7 +1676,7 @@ func TestPackBuildGlobal(t *testing.T) {
 	if err := f.run("pack", "build", "-g"); err != nil {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}
-	mp, _ := os.ReadFile(filepath.Join(f.env["IPM_HOME"], "global", ".ipm", ".claude-plugin", "marketplace.json"))
+	mp, _ := os.ReadFile(filepath.Join(f.env["IPM_HOME"], "global", ".claude-plugin", "marketplace.json"))
 	if !strings.Contains(string(mp), `"ipm-global"`) {
 		t.Errorf("marketplace:\n%s", mp)
 	}
@@ -2043,10 +2077,9 @@ func cmdLines(cmds []claudeCmd) []string {
 
 func TestPlanDeployFirstTime(t *testing.T) {
 	f, root := claudeFake(t)
-	ipm := filepath.Join(root, ".ipm")
-	cmds, err := planDeploy(f.system(), ipm, "work-ipm", "kit", claudeTarget{Scope: "project", Path: root})
+	cmds, err := planDeploy(f.system(), root, "work-ipm", "kit", claudeTarget{Scope: "project", Path: root})
 	want := []string{
-		root + " | claude plugin marketplace add " + ipm + " --scope project",
+		root + " | claude plugin marketplace add " + root + " --scope project",
 		root + " | claude plugin install kit@work-ipm --scope project",
 	}
 	if err != nil || !reflect.DeepEqual(cmdLines(cmds), want) {
@@ -2056,12 +2089,12 @@ func TestPlanDeployFirstTime(t *testing.T) {
 
 func TestPlanDeployAgain(t *testing.T) {
 	f, root := claudeFake(t)
-	f.full["claude plugin marketplace list --json"] = result{claudeFixture(t, "claude-marketplace-list.json", root), nil}
+	// The marketplace as claude lists it once added from the root.
+	f.full["claude plugin marketplace list --json"] = result{strings.ReplaceAll(claudeFixture(t, "claude-marketplace-list.json", root), "/.ipm", ""), nil}
 	f.full["claude plugin list --json"] = result{claudeFixture(t, "claude-plugin-list.json", root), nil}
-	ipm := filepath.Join(root, ".ipm")
-	cmds, err := planDeploy(f.system(), ipm, "work-ipm", "kit", claudeTarget{Scope: "project", Path: root})
+	cmds, err := planDeploy(f.system(), root, "work-ipm", "kit", claudeTarget{Scope: "project", Path: root})
 	want := []string{
-		root + " | claude plugin marketplace add " + ipm + " --scope project",
+		root + " | claude plugin marketplace add " + root + " --scope project",
 		root + " | claude plugin marketplace update work-ipm",
 		root + " | claude plugin update kit@work-ipm --scope project",
 	}
@@ -2072,12 +2105,13 @@ func TestPlanDeployAgain(t *testing.T) {
 
 func TestPlanDeployUserScope(t *testing.T) {
 	f, root := claudeFake(t)
+	// The fixture's marketplace was added from root/.ipm, where builds
+	// wrote it before it moved to the root: adding the root repoints it.
 	f.full["claude plugin marketplace list --json"] = result{claudeFixture(t, "claude-marketplace-list.json", root), nil}
 	f.full["claude plugin list --json"] = result{claudeFixture(t, "claude-plugin-list.json", root), nil}
-	ipm := filepath.Join(root, ".ipm")
-	cmds, err := planDeploy(f.system(), ipm, "work-ipm", "kit", claudeTarget{Scope: "user"})
+	cmds, err := planDeploy(f.system(), root, "work-ipm", "kit", claudeTarget{Scope: "user"})
 	want := []string{
-		root + " | claude plugin marketplace add " + ipm + " --scope user",
+		root + " | claude plugin marketplace add " + root + " --scope user",
 		root + " | claude plugin marketplace update work-ipm",
 		root + " | claude plugin install kit@work-ipm --scope user", // installed only at project scope
 	}
@@ -2089,7 +2123,7 @@ func TestPlanDeployUserScope(t *testing.T) {
 func TestPlanDeployUnreadableClaudeJSON(t *testing.T) {
 	f, root := claudeFake(t)
 	f.full["claude plugin list --json"] = result{"not json", nil}
-	_, err := planDeploy(f.system(), filepath.Join(root, ".ipm"), "work-ipm", "kit", claudeTarget{Scope: "project", Path: root})
+	_, err := planDeploy(f.system(), root, "work-ipm", "kit", claudeTarget{Scope: "project", Path: root})
 	if err == nil || !strings.Contains(err.Error(), "claude plugin list --json") {
 		t.Errorf("got %v", err)
 	}
@@ -2202,7 +2236,7 @@ func TestTuiInstallerPlan(t *testing.T) {
 	if cleaned.Path != root {
 		t.Errorf("Plan should return the cleaned target: %+v", cleaned)
 	}
-	want := []string{"ipm pack build", "claude plugin marketplace add " + filepath.Join(root, ".ipm") + " --scope project", "claude plugin install kit@work-ipm --scope project"}
+	want := []string{"ipm pack build", "claude plugin marketplace add " + root + " --scope project", "claude plugin install kit@work-ipm --scope project"}
 	if err != nil || !reflect.DeepEqual(plan, want) {
 		t.Errorf("plan %v %v\nwant %v", plan, err, want)
 	}
@@ -2234,7 +2268,7 @@ func TestPlanDeployRefusesOtherProjectsMarketplace(t *testing.T) {
 	f, root := claudeFake(t)
 	other := filepath.Join(t.TempDir(), "work")
 	f.full["claude plugin marketplace list --json"] = result{claudeFixture(t, "claude-marketplace-list.json", other), nil}
-	_, err := planDeploy(f.system(), filepath.Join(root, ".ipm"), "work-ipm", "kit", claudeTarget{Scope: "project", Path: root})
+	_, err := planDeploy(f.system(), root, "work-ipm", "kit", claudeTarget{Scope: "project", Path: root})
 	if err == nil || !strings.Contains(err.Error(), "work-ipm") || !strings.Contains(err.Error(), other) {
 		t.Errorf("a same-named marketplace from another folder must stop the install: %v", err)
 	}
@@ -2608,7 +2642,7 @@ func TestPackBuildDefaultsAnEmptyDescription(t *testing.T) {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}
 	pj, _ := os.ReadFile(filepath.Join(root, ".ipm", "plugins", "kit", ".claude-plugin", "plugin.json"))
-	mp, _ := os.ReadFile(filepath.Join(root, ".ipm", ".claude-plugin", "marketplace.json"))
+	mp, _ := os.ReadFile(filepath.Join(root, ".claude-plugin", "marketplace.json"))
 	if !strings.Contains(string(pj), `"description": "ipm pack kit"`) || !strings.Contains(string(mp), `"description": "ipm pack kit"`) {
 		t.Errorf("plugin.json:\n%s\nmarketplace.json:\n%s", pj, mp)
 	}

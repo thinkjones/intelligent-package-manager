@@ -91,7 +91,7 @@ validate: ok
 
 Install in Claude Code: ipm install claude
 Or wire it yourself:
-  claude plugin marketplace add /path/to/project/.ipm
+  claude plugin marketplace add /path/to/project
 ```
 
 `ipm pack build`:
@@ -99,9 +99,9 @@ Or wire it yourself:
 1. resolves every item to a repo, path and commit;
 2. finds each repo at its commit in your home: your synced source when it is at that commit (no download), else the shared pin store `$IPM_HOME/pinned`, which pnpm fills (with `--ignore-scripts`) the first time any project needs that commit;
 3. places the picked files in `.ipm/plugins/csharp-sdlc/` (skills in `skills/`, agents in `agents/`, commands in `commands/`) with a `plugin.json` recording where each came from;
-4. writes the marketplace `.ipm/.claude-plugin/marketplace.json`, named `<project folder>-ipm`, listing `csharp-sdlc` and its dependency `csharp-sdlc-stripe`;
+4. writes the marketplace `.claude-plugin/marketplace.json` at the project's root, named `<project folder>-ipm`, listing `csharp-sdlc` (at `./.ipm/plugins/csharp-sdlc`) and its dependency `csharp-sdlc-stripe`. Commit it with `.ipm/plugins/` and the repo is a marketplace anyone can add, ipm or not; see [Share packs with a team](teams.md). A `.claude-plugin/marketplace.json` already there that ipm didn't write stops the build;
 5. records every pin in `.ipm/ipm.lock`;
-6. runs `claude plugin validate --strict` on the result;
+6. runs `claude plugin validate --strict` on the marketplace;
 7. writes `.ipm/build.stamp` last: a hash of the packs, the lock and the ipm version, which lets `ipm install` skip a build that is already current.
 
 Validation is skipped, with a note, when `claude` isn't on your `PATH`, or with `--no-validate`. If anything fails, your previous build and lock are left as they were.
@@ -117,7 +117,7 @@ ipm install claude csharp-sdlc
 `ipm install claude` builds the pack first when `.ipm/` is out of date (it prints `build is current` when it isn't), then installs it into Claude Code for this project; `--scope user` installs it for every project, `--scope local` for just you in this folder, and `--path DIR` picks another folder. `--dry-run` prints the `claude` commands without running them, and `--update` re-pins every item before building. The install is recorded in `ipm.toml` (`[[packs.csharp-sdlc.installs]]`), so a bare `ipm install` later reinstalls every recorded install. To wire it yourself instead:
 
 ```bash
-claude plugin marketplace add ./.ipm
+claude plugin marketplace add .
 ```
 
 Then, in Claude Code:
@@ -206,4 +206,4 @@ ipm pack build -g
 ipm install claude everyday -g      # user scope; recorded in $IPM_HOME/installs.json
 ```
 
-Its marketplace is called `ipm-global`. To wire it yourself instead: `claude plugin marketplace add ~/Library/ipm/global/.ipm` (macOS; `~/.local/share/ipm/global/.ipm` on Linux).
+Its marketplace is called `ipm-global`. To wire it yourself instead: `claude plugin marketplace add ~/Library/ipm/global` (macOS; `~/.local/share/ipm/global` on Linux).

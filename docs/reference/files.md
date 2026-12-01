@@ -51,16 +51,16 @@ $IPM_CACHE_DIR/
 ```text
 <project>/
   ipm.toml                               your packs and their installs   commit
+  .claude-plugin/marketplace.json        the marketplace                 commit
   .ipm/ipm.lock                          every item resolved to a commit commit
+  .ipm/plugins/<pack>/                   the built plugins               commit
   .ipm/.gitignore                        ignores the last three          commit
-  .ipm/.claude-plugin/marketplace.json   the marketplace                 commit
   .ipm/build.stamp                       what the last build used        ignored
-  .ipm/plugins/<pack>/                   the built plugins               ignored
   .ipm/.gascity/<name>/                  Gas City pack folders           ignored
   .ipm/muse/<pack>/<plugin>/             Muse copies of plugins          ignored
 ```
 
-The project is the nearest folder, at or above where you run `ipm`, that holds an `ipm.toml`. It holds no pnpm project: `ipm pack build` reads each repo from your home — the synced source when it is at the pinned commit, else `$IPM_HOME/pinned` — and removes the `package.json`, `pnpm-lock.yaml`, `.pnpmfile.cjs` and `node_modules/` older builds wrote to `.ipm/`. If you committed those, commit their removal. Everything under `.ipm/` is generated: `.ipm/.gascity/` by `ipm install gascity` and `.ipm/muse/` by `ipm install muse` (both left alone by `ipm pack build`), the rest by `ipm pack build`; don't edit it by hand.
+The project is the nearest folder, at or above where you run `ipm`, that holds an `ipm.toml`. It holds no pnpm project: `ipm pack build` reads each repo from your home — the synced source when it is at the pinned commit, else `$IPM_HOME/pinned` — and removes the `package.json`, `pnpm-lock.yaml`, `.pnpmfile.cjs` and `node_modules/` older builds wrote to `.ipm/`. If you committed those, commit their removal. The marketplace is at the root, beside `ipm.toml`, so the project (once pushed, the repo) is a Claude Code marketplace that `claude plugin marketplace add` takes as it is; builds before it moved there wrote it to `.ipm/.claude-plugin/`, which `ipm pack build` removes. Everything under `.ipm/` is generated: `.ipm/.gascity/` by `ipm install gascity` and `.ipm/muse/` by `ipm install muse` (both left alone by `ipm pack build`), the rest by `ipm pack build`; don't edit it by hand.
 
 ## `ipm.toml`
 
@@ -145,7 +145,7 @@ One `[[item]]` per picked item, sorted by ID. Whole plugins defined in a marketp
 
 ## `.ipm/build.stamp`
 
-One line: the hex SHA-256 of the packs in `ipm.toml` (name, description, local folders and items; install records are left out), the `.ipm/ipm.lock` that the build wrote, the ipm version and, for packs with local folders, every file of the agents and skills in them. So editing a local skill, or adding or deleting one, makes the build stale. `ipm pack build` writes it last. `ipm install claude` recomputes it and skips the build while it matches and `.ipm/plugins/` and the marketplace file exist. Generated and git-ignored: it describes the ignored `.ipm/plugins/`, and because it hashes the ipm version it would change between teammates.
+One line: the hex SHA-256 of the packs in `ipm.toml` (name, description, local folders and items; install records are left out), the `.ipm/ipm.lock` that the build wrote, the ipm version and, for packs with local folders, every file of the agents and skills in them. So editing a local skill, or adding or deleting one, makes the build stale. `ipm pack build` writes it last. `ipm install claude` recomputes it and skips the build while it matches and `.ipm/plugins/` and the marketplace file exist. Generated and git-ignored: because it hashes the ipm version it would change between teammates.
 
 ## The built plugin
 
@@ -209,9 +209,9 @@ An `agent.toml` holds `description` when the agent has one, `provider = "claude"
 
 ## The marketplace
 
-`.ipm/.claude-plugin/marketplace.json` is named `<project folder>-ipm` (user scope: `ipm-global`). It lists:
+`.claude-plugin/marketplace.json`, at the project's root (user scope: `$IPM_HOME/global/.claude-plugin/marketplace.json`), is named `<project folder>-ipm` (user scope: `ipm-global`). It lists:
 
-- each pack, with source `./plugins/<pack>`;
+- each pack, with source `./.ipm/plugins/<pack>`;
 - each whole plugin a pack depends on, named `<pack>-<plugin name>` and pinned to its commit. A plugin with its own folder is a `git-subdir` source at the locked commit; one defined in a marketplace entry keeps that entry, renamed.
 
-Every entry is tagged `ipm` and with its pack's name.
+Every entry is tagged `ipm` and with its pack's name. That is how ipm knows the file is its own: if the project already has a `.claude-plugin/marketplace.json` with an entry not tagged `ipm`, `ipm pack build` stops with `<path> exists and was not written by ipm` and writes nothing.
