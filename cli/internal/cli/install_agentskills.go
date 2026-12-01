@@ -80,11 +80,11 @@ func installAgentSkills(sys System, scope project.Scope, pack string, in project
 	if err := gascityBuild(sys, scope, o, out); err != nil {
 		return "", err
 	}
-	packs, err := project.LoadPacks(scope.Root)
+	lock, err := project.LoadLock(scope.IPMDir())
 	if err != nil {
 		return "", err
 	}
-	lock, err := project.LoadLock(scope.IPMDir())
+	packs, _, err := scopePacks(scope, lock)
 	if err != nil {
 		return "", err
 	}
@@ -97,7 +97,7 @@ func installAgentSkills(sys System, scope project.Scope, pack string, in project
 	}
 	fetch := sys
 	fetch.Stdout = out
-	repos, err := repoFolders(fetch, plan.Repos())
+	repos, err := scopeRepoFolders(fetch, scope, plan.Repos())
 	if err != nil {
 		return "", err
 	}

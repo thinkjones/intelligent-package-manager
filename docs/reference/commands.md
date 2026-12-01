@@ -216,9 +216,9 @@ An artifact's neighbourhood as a Mermaid or Graphviz graph. Reads the catalog.
 ### `ipm pack`
 
 ```text
-ipm pack new <name> [--description …] [-g]
-ipm pack add <pack> <id>… [-g]
-ipm pack remove <pack> <id>… [-g]
+ipm pack new <name> [--description …] [--source-folder <folder>] [--agents <folder>]… [--skills <folder>]… [-g]
+ipm pack add <pack> [<id>…] [--agents <folder>]… [--skills <folder>]… [-g]
+ipm pack remove <pack> [<id>…] [--agents <folder>]… [--skills <folder>]… [-g]
 ipm pack list [-g]
 ipm pack show <pack> [-g]
 ipm pack build [-g] [--update] [--no-validate]
@@ -227,18 +227,47 @@ ipm pack install claude|gascity [pack] …      (same as ipm install claude|gasc
 
 | Subcommand | Does |
 | --- | --- |
-| `new` | Create a pack. Creates `ipm.toml` in the current folder if no folder above has one. The name must be kebab-case (lowercase letters, digits and single hyphens, as `claude plugin validate --strict` wants) and not one Claude Code reserves; otherwise it is a usage error (exit 2) that suggests the kebab form, e.g. `my-pack` for `my.pack`. |
-| `add` | Add catalog items. Every ID is checked first; if any is unknown or can't be picked, nothing is added. Duplicates are ignored. |
-| `remove` | Remove items. |
-| `list` | Every pack in the scope: name, item count, description. |
-| `show` | A pack's items: type, name, repo, stars and ID, then a warning for each skill a build skips because an earlier skill has its name (see [`ipm pack build`](#ipm-pack-build)), then one `installed:` line for each place the pack is installed. |
+| `new` | Create a pack. Creates `ipm.toml` in the current folder if no folder above has one. The name must be kebab-case (lowercase letters, digits and single hyphens, as `claude plugin validate --strict` wants) and not one Claude Code reserves; otherwise it is a usage error (exit 2) that suggests the kebab form, e.g. `my-pack` for `my.pack`. With `--source-folder`, `--agents` or `--skills` the pack also takes [local folders](#local-folders); a folder that can't be used is a usage error and no pack is created. |
+| `add` | Add catalog items, [local folders](#local-folders) or both; it needs at least one ID or folder. Every ID is checked first; if any is unknown or can't be picked, no item is added. Duplicates are ignored. |
+| `remove` | Remove items or local folders. A folder is named as `ipm.toml` holds it (relative to the project), or by a path to it. |
+| `list` | Every pack in the scope: name, item count (what its local folders hold now included), description. |
+| `show` | A pack's items, local ones first with `local` as their repo: type, name, repo, stars and ID, then one `local agents:` or `local skills:` line per local folder, then a warning for each skill a build skips because an earlier skill has its name (see [`ipm pack build`](#ipm-pack-build)), then one `installed:` line for each place the pack is installed. |
 | `build` | Build the scope's packs into plugins; see [`ipm pack build`](#ipm-pack-build). |
 | `install` | The same as [`ipm install`](#ipm-install). |
 
 | Flag | Does |
 | --- | --- |
 | `--description D` | The pack's description (`new`). Default: `ipm pack <name>`, since `claude plugin validate --strict` refuses a plugin without one. |
+| `--source-folder F` | Take `F/agents` and `F/skills` as the pack's local folders, whichever exist (`new`). Neither existing is a usage error. |
+| `--agents F` | A local folder of agents to take (`new`, `add`) or drop (`remove`). Repeatable. |
+| `--skills F` | A local folder of skills to take (`new`, `add`) or drop (`remove`). Repeatable. |
 | `-g` | Use your user scope (`$IPM_HOME/global`) instead of the project. |
+
+#### Local folders
+
+A pack can take the agents and skills in folders of your own project, with nothing to follow, sync or pin:
+
+```sh
+ipm pack new code-architecture --source-folder packs/code-architecture
+# the same, naming each folder
+ipm pack new code-architecture --agents packs/code-architecture/agents --skills packs/code-architecture/skills
+# or on a pack you already have
+ipm pack add code-architecture --agents packs/code-architecture/agents --skills packs/code-architecture/skills
+```
+
+A folder is given relative to where you run the command, or as an absolute path, and must be a folder inside the project (the folder holding `ipm.toml`); `ipm.toml` records it relative to the project. The pack holds the folder, not a list of what was in it: every build reads it again, so a skill you add to the folder later is in the next build without another `ipm pack add`.
+
+What a folder gives the pack:
+
+| Folder | Each of these directly inside it | Becomes |
+| --- | --- | --- |
+| `--skills` | A folder holding `SKILL.md` | A skill, named by the `name` in its frontmatter, else by its folder. |
+| `--agents` | An `.md` file other than `README.md` | An agent, named by the `name` in its frontmatter, else by the file's name without `.md` or `.agent.md`. |
+| `--agents` | A folder holding `agent.toml` (a Gas City agent) | An agent named by its folder. |
+
+Nothing deeper in the folder is read. Local items come before the pack's catalog items, so a local skill wins a name clash with a picked one. Their IDs are `skill:local:<path>` and `agent:local:<path>`; they are shown by `ipm pack show` but are not written to `ipm.toml` or `.ipm/ipm.lock`, and one written into `items` by hand doesn't resolve.
+
+A Gas City agent has no file Claude Code reads, so `ipm pack build` writes one: `agents/<name>.md` with the name, `agent.toml`'s `description` (and `option_defaults.model`, if set) as frontmatter and `prompt.template.md` (else `prompt.md`) as the body. A prompt holding template directives (`{{ … }}`) is built as it is, with a warning, since Claude Code reads them as plain text. `ipm install gascity` copies such an agent's folder unchanged.
 
 ### `ipm pack build`
 

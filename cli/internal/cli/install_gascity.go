@@ -249,11 +249,11 @@ func gascityBuild(sys System, scope project.Scope, o installOpts, out io.Writer)
 // writeGascityPack writes pack from scope's build to t, records the install
 // and prints how to import it; with o.DryRun it only lists the files.
 func writeGascityPack(sys System, scope project.Scope, pack string, t gascityTarget, o installOpts, out io.Writer) (string, error) {
-	packs, err := project.LoadPacks(scope.Root)
+	lock, err := project.LoadLock(scope.IPMDir())
 	if err != nil {
 		return "", err
 	}
-	lock, err := project.LoadLock(scope.IPMDir())
+	packs, _, err := scopePacks(scope, lock)
 	if err != nil {
 		return "", err
 	}
@@ -263,7 +263,7 @@ func writeGascityPack(sys System, scope project.Scope, pack string, t gascityTar
 	}
 	fetch := sys
 	fetch.Stdout = out
-	repos, err := repoFolders(fetch, plan.Repos())
+	repos, err := scopeRepoFolders(fetch, scope, plan.Repos())
 	if err != nil {
 		return "", err
 	}

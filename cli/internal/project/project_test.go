@@ -231,3 +231,28 @@ func TestSavePacksQuotesDottedNames(t *testing.T) {
 		t.Errorf("load: %+v %v", got, err)
 	}
 }
+
+func TestPacksLocalFoldersRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	in := []Pack{{Name: "kit", Description: "d", Agents: []string{"packs/kit/agents"}, Skills: []string{"packs/kit/skills", "more"}, Items: []string{"skill:o/r:s"}}}
+	if err := SavePacks(root, in); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, File))
+	if want := "agents = [\"packs/kit/agents\"]\nskills = [\"packs/kit/skills\", \"more\"]\nitems = [\n"; !strings.Contains(string(data), want) {
+		t.Errorf("ipm.toml:\n%s", data)
+	}
+	got, err := LoadPacks(root)
+	if err != nil || !reflect.DeepEqual(got, in) {
+		t.Errorf("got %+v %v", got, err)
+	}
+	if PacksDigest(in) == PacksDigest([]Pack{{Name: "kit", Description: "d", Items: []string{"skill:o/r:s"}}}) {
+		t.Error("local folders must change the digest")
+	}
+	for _, bad := range []string{"../out", "/abs", ""} {
+		os.WriteFile(filepath.Join(root, File), []byte("[packs.kit]\nskills = [\""+bad+"\"]\n"), 0o644)
+		if _, err := LoadPacks(root); err == nil || !strings.Contains(err.Error(), "local folder") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

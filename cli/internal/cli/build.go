@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/thinkjones/intelligent-package-manager/cli/internal/assemble"
@@ -48,7 +49,40 @@ func buildStamp(scope project.Scope, version string) (string, error) {
 	h.Write(lock)
 	h.Write([]byte{0})
 	h.Write([]byte(version))
+	// Local folders have no commit to pin, so their files are hashed: an
+	// edit, a new skill or a deleted one makes the build stale. Packs
+	// without any keep the stamp they had.
+	if slices.ContainsFunc(packs, func(p project.Pack) bool { return len(p.Agents)+len(p.Skills) > 0 }) {
+		local, err := assemble.LocalDigest(scope.Root, packs)
+		if err != nil {
+			return "", err
+		}
+		h.Write([]byte{0})
+		h.Write([]byte(local))
+	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// scopePacks is the scope's packs with their local agents and skills ahead
+// of their picked items, and its lock with those local items added: what a
+// planner takes. warns is for a build into Claude Code to print.
+func scopePacks(scope project.Scope, lock map[string]project.LockItem) ([]project.Pack, []string, error) {
+	packs, err := project.LoadPacks(scope.Root)
+	if err != nil {
+		return nil, nil, err
+	}
+	return assemble.WithLocal(scope.Root, packs, lock)
+}
+
+// scopeRepoFolders is repoFolders plus the scope's root, where local items
+// are read from.
+func scopeRepoFolders(sys System, scope project.Scope, repos map[string]string) (map[string]string, error) {
+	out, err := repoFolders(sys, repos)
+	if err != nil {
+		return nil, err
+	}
+	out[assemble.LocalRepo] = scope.Root
+	return out, nil
 }
 
 // buildCurrent reports whether scope's .ipm holds a build made from its
@@ -118,6 +152,13 @@ func build(sys System, global, update, noValidate, hints bool) error {
 			return err
 		}
 	}
+	packs, localWarns, err := assemble.WithLocal(scope.Root, packs, lock)
+	if err != nil {
+		return err
+	}
+	for _, w := range localWarns {
+		fmt.Fprintf(sys.Stdout, "%s %s\n", warn, w)
+	}
 	items, err := assemble.Resolve(packs, lock, p.Catalog())
 	if err != nil {
 		return err
@@ -130,7 +171,7 @@ func build(sys System, global, update, noValidate, hints bool) error {
 		fmt.Fprintf(sys.Stdout, "%s %s\n", warn, w)
 	}
 
-	repos, err := repoFolders(sys, plan.Repos)
+	repos, err := scopeRepoFolders(sys, scope, plan.Repos)
 	if err != nil {
 		return err
 	}
@@ -198,7 +239,7 @@ func build(sys System, global, update, noValidate, hints bool) error {
 	if err := marketplace.Write(filepath.Join(dir, ".claude-plugin", "marketplace.json"), m); err != nil {
 		return err
 	}
-	if err := project.SaveLock(dir, items); err != nil {
+	if err := project.SaveLock(dir, assemble.WithoutLocal(items)); err != nil {
 		return err
 	}
 

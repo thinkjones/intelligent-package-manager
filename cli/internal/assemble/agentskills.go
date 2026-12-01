@@ -39,7 +39,9 @@ type SkillsPlan struct {
 func (sp SkillsPlan) Repos() map[string]string {
 	out := map[string]string{}
 	for _, e := range sp.Entries {
-		out[e.Alias] = PinSpec(e.Item)
+		if !IsLocal(e.Item) {
+			out[e.Alias] = PinSpec(e.Item)
+		}
 	}
 	return out
 }

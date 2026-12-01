@@ -75,7 +75,18 @@ items = [
 ]
 ```
 
-One `[packs.<name>]` table per pack, with a `description` and a list of catalog IDs. A name that isn't a bare TOML key (one with a `.`) is quoted: `[packs."my.pack"]`. `ipm pack new` without `--description` writes `ipm pack <name>`, and `ipm pack build` uses that for a pack whose description is empty. `ipm pack` writes it with packs sorted by name and items in the order you added them. Unknown keys are an error.
+One `[packs.<name>]` table per pack, with a `description` and a list of catalog IDs. A pack that takes [local folders](commands.md#local-folders) also has `agents` and `skills`, each a list of folders relative to the project:
+
+```toml
+[packs.code-architecture]
+description = "Standards for planning, implementing and reviewing code"
+agents = ["packs/code-architecture/agents"]
+skills = ["packs/code-architecture/skills"]
+items = [
+]
+```
+
+A folder that is absolute or leads outside the project is an error. A name that isn't a bare TOML key (one with a `.`) is quoted: `[packs."my.pack"]`. `ipm pack new` without `--description` writes `ipm pack <name>`, and `ipm pack build` uses that for a pack whose description is empty. `ipm pack` writes it with packs sorted by name and items in the order you added them. Unknown keys are an error.
 
 `ipm install claude` adds a `[[packs.<name>.installs]]` table for each place a pack is installed, so a bare `ipm install` can replay them:
 
@@ -134,7 +145,7 @@ One `[[item]]` per picked item, sorted by ID. Whole plugins defined in a marketp
 
 ## `.ipm/build.stamp`
 
-One line: the hex SHA-256 of the packs in `ipm.toml` (name, description and items; install records are left out), the `.ipm/ipm.lock` that the build wrote and the ipm version. `ipm pack build` writes it last. `ipm install claude` recomputes it and skips the build while it matches and `.ipm/plugins/` and the marketplace file exist. Generated and git-ignored: it describes the ignored `.ipm/plugins/`, and because it hashes the ipm version it would change between teammates.
+One line: the hex SHA-256 of the packs in `ipm.toml` (name, description, local folders and items; install records are left out), the `.ipm/ipm.lock` that the build wrote, the ipm version and, for packs with local folders, every file of the agents and skills in them. So editing a local skill, or adding or deleting one, makes the build stale. `ipm pack build` writes it last. `ipm install claude` recomputes it and skips the build while it matches and `.ipm/plugins/` and the marketplace file exist. Generated and git-ignored: it describes the ignored `.ipm/plugins/`, and because it hashes the ipm version it would change between teammates.
 
 ## The built plugin
 
@@ -146,7 +157,9 @@ One line: the hex SHA-256 of the packs in `ipm.toml` (name, description and item
   commands/<name>.md
 ```
 
-Files are named after the item, lowercased, with anything other than `a-z 0-9 . _ -` turned into `-` ("Go Expert" becomes `go-expert`). Two agents or two commands with the same name in one pack get `-<repo owner>` appended, then `-2`, `-3`. Two skills with the same name can't both be kept, since a skill is known by its name: the first one listed in `ipm.toml` is built and the build warns about the rest.
+Files are named after the item, lowercased, with anything other than `a-z 0-9 . _ -` turned into `-` ("Go Expert" becomes `go-expert`). Two agents or two commands with the same name in one pack get `-<repo owner>` appended, then `-2`, `-3`. Two skills with the same name can't both be kept, since a skill is known by its name: the first one listed in `ipm.toml` is built and the build warns about the rest. A pack's local agents and skills count as listed first.
+
+Files from the catalog are hard links into your home. Files from a pack's local folders are copies, so the build never shares a file with your working tree.
 
 `plugin.json` records where every file came from under `metadata.ipm.items`:
 

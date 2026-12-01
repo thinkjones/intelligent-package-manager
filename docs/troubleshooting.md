@@ -88,6 +88,9 @@ Start with `ipm doctor`: it checks everything `ipm` depends on and says what to 
 | `no item … in the catalog — find IDs with ipm search` | The ID is mistyped, or its repo isn't one of your sources. `ipm marketplace add` it, then `ipm catalog sync`. |
 | `… comes only with its plugin: ipm pack add …` | Hooks, MCP servers and inline commands come with their plugin. Run the command it prints. |
 | `… is a repo …`, `… is a marketplace …` | Pick the items it holds; `ipm show tree <id>` lists them. |
+| `pack …: skills folder … can't be read` (or `agents folder`) | A local folder the pack names in `ipm.toml` is gone or was renamed. Restore it, or drop it with the `ipm pack remove <pack> --skills <folder>` the message gives, then add the new one. |
+| `--skills … is outside …: a pack's local folders must be inside the folder holding ipm.toml` | Local folders are read from the project only. Run the command from the project, or move `ipm.toml` up so the folder is inside it. |
+| `… is a Gas City agent whose prompt holds template directives` | A local agent in Gas City form is built into a Claude Code agent file with its prompt unchanged, so `{{ … }}` shows as text there. `ipm install gascity` is unaffected. |
 | `… can't be a pack name …` | `ipm pack new` (and the TUI) take kebab-case names only, which `claude plugin validate --strict` wants: lowercase letters, digits and single hyphens, such as `my-pack` (the message suggests one). Avoid `claude-…`, `anthropic-…` and `official`. A usage error, exit 2. |
 | `pack … already exists`, `no pack …` | `ipm pack list` shows the packs in this scope. Packs in your user scope need `-g`. |
 

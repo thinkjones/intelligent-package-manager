@@ -63,6 +63,8 @@ items = [
 
 `ipm pack add` checks every ID before writing anything: if one is wrong, nothing is added.
 
+A pack can also take agents and skills you keep in the project itself, with no repo to follow: `ipm pack add csharp-sdlc --skills path/to/skills --agents path/to/agents`, or `ipm pack new <name> --source-folder <folder>` for a folder that holds `agents/` and `skills/`. The pack keeps the folders, and each build reads what is in them. See [local folders](../reference/commands.md#local-folders).
+
 ### What you can pick
 
 | Pick | Becomes |
