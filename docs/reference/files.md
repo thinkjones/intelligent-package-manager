@@ -53,9 +53,9 @@ $IPM_CACHE_DIR/
   ipm.toml                               your packs and their installs   commit
   .claude-plugin/marketplace.json        the marketplace                 commit
   .ipm/ipm.lock                          every item resolved to a commit commit
-  .ipm/plugins/<pack>/                   the built plugins               commit
-  .ipm/.gitignore                        ignores the last three          commit
+  .ipm/.gitignore                        ignores the last four           commit
   .ipm/build.stamp                       what the last build used        ignored
+  .ipm/plugins/<pack>/                   the built plugins (Muse Code)   ignored
   .ipm/.gascity/<name>/                  Gas City pack folders           ignored
   .ipm/muse/<pack>/<plugin>/             Muse copies of plugins          ignored
 ```
@@ -145,7 +145,7 @@ One `[[item]]` per picked item, sorted by ID. Whole plugins defined in a marketp
 
 ## `.ipm/build.stamp`
 
-One line: the hex SHA-256 of the packs in `ipm.toml` (name, description, local folders and items; install records are left out), the `.ipm/ipm.lock` that the build wrote, the ipm version and, for packs with local folders, every file of the agents and skills in them. So editing a local skill, or adding or deleting one, makes the build stale. `ipm pack build` writes it last. `ipm install claude` recomputes it and skips the build while it matches and `.ipm/plugins/` and the marketplace file exist. Generated and git-ignored: because it hashes the ipm version it would change between teammates.
+One line: the hex SHA-256 of the packs in `ipm.toml` (name, description, local folders and items; install records are left out), the `.ipm/ipm.lock` that the build wrote, the ipm version, a build-format number ipm bumps when what a build writes changes shape (so a build by an older ipm is stale even when both say `dev`) and, for packs with local folders, every file of the agents and skills in them. So editing a local skill, or adding or deleting one, makes the build stale. `ipm pack build` writes it last. `ipm install claude` recomputes it and skips the build while it matches and `.ipm/plugins/` and the marketplace file exist. Generated and git-ignored: because it hashes the ipm version it would change between teammates.
 
 ## The built plugin
 
@@ -209,9 +209,14 @@ An `agent.toml` holds `description` when the agent has one, `provider = "claude"
 
 ## The marketplace
 
-`.claude-plugin/marketplace.json`, at the project's root (user scope: `$IPM_HOME/global/.claude-plugin/marketplace.json`), is named `<project folder>-ipm` (user scope: `ipm-global`). It lists:
+`.claude-plugin/marketplace.json`, at the project's root (user scope: `$IPM_HOME/global/.claude-plugin/marketplace.json`), is named `<project folder>-ipm` (user scope: `ipm-global`). It never names `.ipm/`: it points at every file where it already is and copies nothing, so a clone of the project is the marketplace. Each entry is `"strict": false` and lists its items. For each pack in turn it lists:
 
-- each pack, with source `./.ipm/plugins/<pack>`;
-- each whole plugin a pack depends on, named `<pack>-<plugin name>` and pinned to its commit. A plugin with its own folder is a `git-subdir` source at the locked commit; one defined in a marketplace entry keeps that entry, renamed.
+- **the pack**, named after it. Its local agents and skills are listed in place, with the folder they share as the source (`"source": "./packs/kit/skills"`, `"skills": ["./alpha"]`). A pack with none has the source `./.claude-plugin`, where Claude Code finds nothing to load, and is installed for its dependencies. Every other entry of the pack is one of them.
+- **one entry per repo the pack picks skills, agents or commands from**, `<pack>-<repo name>`, pinned to the locked commit: a `git-subdir` source at the folder the picks share, or the whole repo (`github`, `url`) when that is the root. Claude Code fetches it when the pack is installed, with your git credentials for a private repo. So a picked skill loads as `<pack>-<repo name>:<skill>`.
+- **each whole plugin** a pack depends on, named `<pack>-<plugin name>` and pinned to its commit. A plugin with its own folder is a `git-subdir` source at the locked commit; one defined in a marketplace entry keeps that entry, renamed.
+
+Claude Code also loads whatever a source holds in its default places (`skills/*`, `agents/*.md`, `commands/**.md`, hooks, `.mcp.json`, `.lsp.json`), whatever the entry lists. So the folder the items share is the source only when everything there is picked and it holds no hooks, servers or `plugin.json`; otherwise each folder holding picked items is an entry of its own (`<pack>-<repo name>-<folder>`), and the items of a folder that would still load more are left out with `left out <paths> of <repo> from the Claude marketplace: …`. A local Gas City agent (a folder holding `agent.toml`) has no Claude agent file to point at, and is left out with `left out <id> from the Claude marketplace: a Gas City agent has no Claude agent file to point at`; `ipm install gascity` still writes it. Names ipm makes drop the words `claude` and `anthropic`, which `claude plugin validate` refuses in a plugin name (`claude-seo` gives `<pack>-seo`).
+
+Because local items are listed in place, editing a local skill and committing it ships the edit; only adding or removing items needs a build.
 
 Every entry is tagged `ipm` and with its pack's name. That is how ipm knows the file is its own: if the project already has a `.claude-plugin/marketplace.json` with an entry not tagged `ipm`, `ipm pack build` stops with `<path> exists and was not written by ipm` and writes nothing.

@@ -139,7 +139,11 @@ Start with `ipm doctor`: it checks everything `ipm` depends on and says what to 
 | `install claude: name a pack — this scope has N` | Give the pack: `ipm install claude <pack>`. `ipm pack list` shows them. |
 | `can't read the output of claude plugin list --json` | Your `claude` prints a format `ipm` doesn't know. Update Claude Code, or install by hand with the commands `ipm install claude --dry-run` prints. |
 | `` `claude plugin …` failed `` | Claude Code's own output is shown above it. Fix what it says and install again; nothing is retried. |
-| A rebuilt pack doesn't change in Claude Code | Claude Code reads it from `.ipm/plugins/`; start a new session or run `/reload-plugins`. |
+| A rebuilt pack doesn't change in Claude Code | Claude Code reads a pack's local items from the project; start a new session or run `/reload-plugins`. Items from other repos change only when the lock moves them to another commit and you install again. |
+| `ipm pack build` warns `left out <id> from the Claude marketplace: a Gas City agent has no Claude agent file to point at` | The marketplace points at files where they are, and a Gas City agent (a folder holding `agent.toml`) is no Claude agent file. `ipm install gascity` still writes it. To have it in Claude Code, keep a Claude agent `.md` beside it in the pack's agents folder. |
+| `ipm pack build` warns `left out <paths> of <repo> from the Claude marketplace: Claude Code would also load …` | Claude Code loads everything in a plugin source's `skills/`, `agents/`, `commands/`, hooks and servers, whatever the entry lists, and the folder holding those items has more there than the pack picks. Pick the rest of that folder, or the plugin that holds it. |
+| Installing a pack fails to fetch a repo | Claude Code fetches each repo a pack picks from at the locked commit, with your git credentials: a private repo needs read access (as `git ls-remote <url>` would). |
+| `claude plugin validate` says a plugin name "reads as one of Anthropic's own" | Claude Code refuses those words anywhere in a plugin name. Names ipm makes for dependencies drop them; a name from an older build goes with the next `ipm pack build`. A pack named with one (`my-claude-kit`) has to be renamed: `ipm pack new` only refuses names that start with it. |
 
 ## Install into Gas City
 
