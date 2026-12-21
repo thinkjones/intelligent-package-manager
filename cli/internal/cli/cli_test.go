@@ -27,6 +27,7 @@ import (
 
 	"github.com/thinkjones/intelligent-package-manager/cli/internal/catalog"
 	"github.com/thinkjones/intelligent-package-manager/cli/internal/project"
+	"github.com/thinkjones/intelligent-package-manager/cli/internal/search"
 	"github.com/thinkjones/intelligent-package-manager/cli/internal/sources"
 )
 
@@ -633,16 +634,64 @@ func TestSearchNeedsQuery(t *testing.T) {
 	}
 }
 
-func TestSearchNoIndex(t *testing.T) {
-	f, _ := searchFake(t, 404)
-	if err := f.run("search", "x"); err == nil || !strings.Contains(err.Error(), "ipm catalog rebuild") {
-		t.Errorf("404: %v", err)
+func TestSearchFallsBackToKeywordsOverTheCatalog(t *testing.T) {
+	check := func(name string, f *fake, reason string) {
+		t.Helper()
+		withGraphCatalog(t, filepath.Dir(f.env["IPM_HOME"]))
+		f.out.Reset()
+		f.errOut.Reset()
+		if err := f.run("search", "--type", "skill", "test"); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if notice := f.errOut.String(); !strings.HasPrefix(notice, "! keyword search over the catalog: ") || !strings.Contains(notice, reason) || strings.Count(notice, "\n") != 1 {
+			t.Errorf("%s: one notice naming %q, got %q", name, reason, notice)
+		}
+		if out := f.out.String(); !strings.Contains(out, "skill:o/r:p/skills/s1") || !strings.Contains(out, "1 match(es) · skill 1") {
+			t.Errorf("%s: results from the catalog:\n%s", name, out)
+		}
 	}
+	check("no server set up", newFake(checkout(t)), "run `ipm catalog serve`")
+	f, _ := searchFake(t, 404)
+	check("no index", f, "ipm catalog rebuild")
 	srv := httptest.NewServer(http.NotFoundHandler())
 	typesenseAt(f, srv)
 	srv.Close()
-	if err := f.run("search", "x"); err == nil || !strings.Contains(err.Error(), "ipm catalog serve") {
-		t.Errorf("down: %v", err)
+	check("server down", f, "the search server is not running")
+
+	root := checkout(t)
+	write(t, filepath.Join(cacheOf(root), "typesense", "api-key"), "k")
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, "{\"message\":\"Could not find a field named `used_by` in the schema for sorting.\"}")
+	}))
+	t.Cleanup(old.Close)
+	f = newFake(root)
+	typesenseAt(f, old)
+	check("old index", f, "the search index is from an older ipm")
+}
+
+func TestSearchFallbackPagesAndIDs(t *testing.T) {
+	f := newFake(checkout(t))
+	withGraphCatalog(t, filepath.Dir(f.env["IPM_HOME"]))
+	if err := f.run("search", "--ids", "--limit", "1", "--page", "2", "*"); err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(strings.TrimSpace(f.out.String()), "\n"); len(lines) != 1 || lines[0] == "" {
+		t.Errorf("one ID from page 2:\n%s", f.out.String())
+	}
+	f.out.Reset()
+	if err := f.run("search", "--all", "--json", "*"); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(f.out.String(), "\n"); n != 7 || !strings.Contains(f.out.String(), `"document":{`) {
+		t.Errorf("every document, as the server's hits:\n%s", f.out.String())
+	}
+}
+
+func TestSearchFallbackWithoutCatalog(t *testing.T) {
+	f := newFake(checkout(t))
+	if err := f.run("search", "x"); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("no server and no catalog: %v", err)
 	}
 }
 
@@ -1848,58 +1897,9 @@ func TestPackOperationsWithoutOutput(t *testing.T) {
 	}
 }
 
-func rec(id, name, desc string, tags ...string) map[string]any {
-	typ, _, _ := strings.Cut(id, ":")
-	var tl []any
-	for _, t := range tags {
-		tl = append(tl, t)
-	}
-	return map[string]any{"id": id, "type": typ, "name": name, "description": desc, "repo": "o/r", "tags": tl}
-}
-
-func TestLocalSearchRanking(t *testing.T) {
-	records := []map[string]any{
-		rec("skill:o/r:pdf", "pdf", "tdd notes"),
-		rec("skill:o/r:tdd-guard", "tdd-guard", "test-driven"),
-		rec("skill:o/r:tdd", "tdd", "Test first"),
-		rec("skill:o/r:other", "other", "nothing", "misc"),
-	}
-	stars := func(id string) func(string) (int, bool) {
-		return func(string) (int, bool) { return 0, false }
-	}
-	res := localSearch(records, stars(""), func(string) int { return 0 }, "tdd", tui.Filter{})
-	var names []string
-	for _, h := range res.Hits {
-		names = append(names, h.Name)
-	}
-	if strings.Join(names, ",") != "tdd,tdd-guard,pdf" || res.Found != 3 {
-		t.Errorf("ranking %v found %d", names, res.Found)
-	}
-	records[1]["repo"], records[2]["repo"] = "big/one", "small/one"
-	byStars := func(repo string) (int, bool) {
-		if repo == "big/one" {
-			return 900, true
-		}
-		return 1, true
-	}
-	if res := localSearch(records, byStars, func(string) int { return 0 }, "tdd", tui.Filter{}); res.Hits[0].Name != "tdd-guard" {
-		t.Errorf("equal scores should rank by stars: %v", res.Hits[0].Name)
-	}
-	if res := localSearch(records, stars(""), func(string) int { return 0 }, "tdd", tui.Filter{Type: "agent"}); len(res.Hits) != 0 {
-		t.Errorf("type filter: %v", res.Hits)
-	}
-	var many []map[string]any
-	for i := range 60 {
-		many = append(many, rec(fmt.Sprintf("skill:o/r:s%02d", i), fmt.Sprintf("tdd %d", i), ""))
-	}
-	if res := localSearch(many, stars(""), func(string) int { return 0 }, "tdd", tui.Filter{}); len(res.Hits) != 50 || res.Found != 60 {
-		t.Errorf("cap: %d hits, found %d", len(res.Hits), res.Found)
-	}
-}
-
 func TestTuiSearcherFallsBack(t *testing.T) {
 	f := newFake(checkout(t))
-	s := newTuiSearcher(f.system(), nil, "")
+	s := newTuiSearcher(f.system(), "")
 	if s.Mode() != "local" || !strings.Contains(s.Notice(), "server off") {
 		t.Errorf("no server: mode %q notice %q", s.Mode(), s.Notice())
 	}
@@ -1917,7 +1917,7 @@ func TestTuiSearcherFallsBack(t *testing.T) {
 	write(t, filepath.Join(cacheOf(root), "typesense", "api-key"), "k")
 	f = newFake(root)
 	typesenseAt(f, srv)
-	s = newTuiSearcher(f.system(), nil, "")
+	s = newTuiSearcher(f.system(), "")
 	if s.Mode() != "local" || s.Notice() != "search index empty — run `ipm catalog rebuild`" {
 		t.Errorf("empty index: mode %q notice %q", s.Mode(), s.Notice())
 	}
@@ -1948,23 +1948,17 @@ func TestTuiHybridSearch(t *testing.T) {
 	}
 }
 
-func TestLocalSearchRepoFilter(t *testing.T) {
-	records := []map[string]any{rec("skill:o/r:tdd", "tdd", "Test first"), rec("skill:o/r:pdf", "pdf", ""), rec("skill:x/y:tdd", "tdd", "")}
-	records[2]["repo"] = "x/y"
-	none := func(string) (int, bool) { return 0, false }
-	res := localSearch(records, none, func(string) int { return 0 }, "", tui.Filter{Repo: "O/R"})
-	var ids []string
-	for _, h := range res.Hits {
-		ids = append(ids, h.ID)
+func TestTuiLocalSearch(t *testing.T) {
+	root := checkout(t)
+	withGraphCatalog(t, root)
+	s := newTuiSearcher(newFake(root).system(), filepath.Join(cacheOf(root), "catalog"))
+	res, err := s.Search(context.Background(), "test", tui.Filter{Repo: "O/R"})
+	if err != nil || res.Found != 1 || res.Hits[0].ID != "skill:o/r:p/skills/s1" || res.Hits[0].Stars != 10 ||
+		!reflect.DeepEqual(res.Hits[0].Plugins, []string{"p"}) || res.Hits[0].Score != "100" {
+		t.Errorf("keyword search over the catalog, with stars and plugins: %+v %v", res, err)
 	}
-	if strings.Join(ids, ",") != "skill:o/r:pdf,skill:o/r:tdd" || res.Found != 2 {
-		t.Errorf("every record of the repo, ignoring case: %v found %d", ids, res.Found)
-	}
-	if res := localSearch(records, none, func(string) int { return 0 }, "tdd", tui.Filter{Repo: "x/y"}); len(res.Hits) != 1 || res.Hits[0].ID != "skill:x/y:tdd" {
-		t.Errorf("text and repo: %v", res.Hits)
-	}
-	if res := localSearch(records, none, func(string) int { return 0 }, "", tui.Filter{}); len(res.Hits) != 0 {
-		t.Errorf("no text and no filter matches nothing: %v", res.Hits)
+	if res, _ := s.Search(context.Background(), "", tui.Filter{Type: "hook"}); res.Found != 1 {
+		t.Errorf("a blank query is every document the filters keep, as on the server: %+v", res)
 	}
 }
 
@@ -2031,7 +2025,7 @@ func TestTuiSearcherNoCollectionIsEmptyIndex(t *testing.T) {
 	write(t, filepath.Join(cacheOf(root), "typesense", "api-key"), "k")
 	f := newFake(root)
 	typesenseAt(f, srv)
-	if s := newTuiSearcher(f.system(), nil, ""); s.Notice() != noticeIndexEmpty {
+	if s := newTuiSearcher(f.system(), ""); s.Notice() != noticeIndexEmpty {
 		t.Errorf("server up, no collection: notice %q", s.Notice())
 	}
 }
@@ -2040,12 +2034,9 @@ func TestTuiSearcherConcurrentFirstSearches(t *testing.T) {
 	root := checkout(t)
 	withGraphCatalog(t, root)
 	dir := filepath.Join(cacheOf(root), "catalog")
-	want := 0
-	for _, typ := range catalog.Types {
-		recs, _ := catalog.Load(dir, typ)
-		want += len(recs)
-	}
-	s := newTuiSearcher(newFake(root).system(), nil, dir)
+	docs, _ := search.Documents(dir)
+	want := len(docs)
+	s := newTuiSearcher(newFake(root).system(), dir)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Add(2)
@@ -2053,8 +2044,8 @@ func TestTuiSearcherConcurrentFirstSearches(t *testing.T) {
 		go func() { defer wg.Done(); s.Recheck() }()
 	}
 	wg.Wait()
-	if len(s.records) != want {
-		t.Errorf("records loaded %d times over: %d, want %d", len(s.records)/max(1, want), len(s.records), want)
+	if len(s.docs) != want {
+		t.Errorf("documents loaded %d times over: %d, want %d", len(s.docs)/max(1, want), len(s.docs), want)
 	}
 }
 
@@ -2319,44 +2310,6 @@ func TestShowUsedBy(t *testing.T) {
 	// x/c is only a placeholder (not a source), so nothing references it.
 	if strings.Contains(f.out.String(), "used by:") {
 		t.Errorf("a repo that isn't a source has no used-by:\n%s", f.out.String())
-	}
-}
-
-func TestSearchOldIndex(t *testing.T) {
-	root := checkout(t)
-	write(t, filepath.Join(cacheOf(root), "typesense", "api-key"), "k")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprint(w, "{\"message\":\"Could not find a field named `used_by` in the schema for sorting.\"}")
-	}))
-	t.Cleanup(srv.Close)
-	f := newFake(root)
-	typesenseAt(f, srv)
-	if err := f.run("search", "x"); err == nil || err.Error() != "the search index is from an older ipm — run `ipm catalog rebuild`" {
-		t.Errorf("got %v", err)
-	}
-}
-
-func TestLocalSearchNameBoost(t *testing.T) {
-	other := rec("skill:x/y:other", "other", "cloudflare tips")
-	other["repo"] = "x/y"
-	sdk := rec("skill:cloudflare/skills:sdk", "agents-sdk", "Build agents")
-	sdk["repo"] = "cloudflare/skills"
-	none := func(string) (int, bool) { return 0, false }
-	res := localSearch([]map[string]any{other, sdk}, none, func(string) int { return 0 }, "cloudflare", tui.Filter{})
-	if len(res.Hits) != 2 || res.Hits[0].Name != "agents-sdk" {
-		t.Errorf("a repo-name match outranks a description match: %v", res.Hits)
-	}
-	a, b := rec("skill:p/q:a", "tdd", ""), rec("skill:r/s:b", "tdd", "")
-	a["repo"], b["repo"] = "p/q", "r/s"
-	usedBy := func(repo string) int {
-		if repo == "r/s" {
-			return 5
-		}
-		return 0
-	}
-	if res := localSearch([]map[string]any{a, b}, none, usedBy, "tdd", tui.Filter{}); res.Hits[0].Repo != "r/s" || res.Hits[0].UsedBy != 5 {
-		t.Errorf("equal scores go to the more-used repo: %+v", res.Hits)
 	}
 }
 

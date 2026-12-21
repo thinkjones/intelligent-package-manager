@@ -24,6 +24,8 @@ ipm catalog rebuild   # rebuild the catalog and index it for search
 
 The first load also has Typesense download its small embedding model, which takes a minute. Embeddings are computed locally; nothing leaves your machine.
 
+Without the server, `ipm search` still works: it searches the catalog by keyword (names count most, then repos and plugin names, then descriptions and tags) and prints one line on stderr saying why. Start the server for semantic matches such as "c# testing" finding a ".NET test patterns" skill.
+
 ## Search
 
 ```bash

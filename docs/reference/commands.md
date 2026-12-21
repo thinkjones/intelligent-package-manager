@@ -153,7 +153,7 @@ ipm search [flags] <query>
 ipm catalog search [flags] <query>
 ```
 
-Hybrid keyword and semantic search; the two spellings are the same command. Needs `ipm catalog serve` and a loaded index (`ipm catalog sync` and `ipm catalog rebuild` load it). Each hit's full ID is printed on the line under it. The table fits the terminal width (or `COLUMNS`), dropping DESCRIPTION, then PLUGINS, then REPO when narrow; piped output isn't cut.
+Hybrid keyword and semantic search; the two spellings are the same command. Semantic search needs `ipm catalog serve` and a loaded index (`ipm catalog sync` and `ipm catalog rebuild` load it). When the server can't answer (not set up, not running, no index, or an index from an older `ipm`), `ipm search` searches the catalog by keyword instead and prints one line on stderr saying why, for example `! keyword search over the catalog: the search server is not running — run ipm catalog serve`. Every flag works the same; `--explain`'s SEM column is `—`. Each hit's full ID is printed on the line under it. The table fits the terminal width (or `COLUMNS`), dropping DESCRIPTION, then PLUGINS, then REPO when narrow; piped output isn't cut.
 
 | Flag | Does |
 | --- | --- |
