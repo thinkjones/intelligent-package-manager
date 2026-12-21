@@ -38,7 +38,7 @@ Good agent artifacts are scattered across hundreds of repos and marketplaces. In
 ```bash
 ipm marketplace add obra/superpowers wshobson/agents
 ipm catalog sync
-ipm catalog serve && ipm catalog rebuild
+ipm catalog serve
 ipm search tdd --type skill
 
 ipm pack new my-pack --description "My picks"

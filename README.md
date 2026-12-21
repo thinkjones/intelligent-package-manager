@@ -79,7 +79,7 @@ Skip the first three lines if you ran `ipm onboard`.
 ```bash
 ipm marketplace add obra/superpowers anthropics/skills
 ipm catalog sync                          # fetch, pin and catalog
-ipm catalog serve && ipm catalog rebuild  # start local search and index the catalog
+ipm catalog serve                         # start local search, loaded with the catalog
 ipm search tdd --type skill              # each hit shows its ID
 
 # in your project

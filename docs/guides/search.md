@@ -16,11 +16,10 @@ Find artifacts across all your sources, see where they come from, and get their 
 ## Start the search server
 
 ```bash
-ipm catalog serve     # Typesense in Docker: container ipm-typesense on 127.0.0.1:8108
-ipm catalog rebuild   # rebuild the catalog and index it for search
+ipm catalog serve     # Typesense in Docker (container ipm-typesense on 127.0.0.1:8108), loaded with your catalog
 ```
 
-`ipm catalog sync` and `ipm catalog rebuild` reload the index themselves whenever the server is up, so it stays current; run `ipm catalog rebuild` after `ipm marketplace stats` to refresh the stars. Loading rebuilds the index from the catalog in a few seconds. `ipm catalog serve --stop` stops the server and keeps its data.
+`ipm catalog serve` loads the catalog into the index unless the index already holds it, and `ipm catalog sync` and `ipm catalog rebuild` reload the index themselves whenever the server is up, so it stays current; after `ipm marketplace stats`, `ipm catalog serve` or `ipm catalog rebuild` refreshes the stars. Loading rebuilds the index from the catalog in a few seconds. `ipm catalog serve --stop` stops the server and keeps its data.
 
 The first load also has Typesense download its small embedding model, which takes a minute. Embeddings are computed locally; nothing leaves your machine.
 

@@ -18,7 +18,7 @@ Your **sources** are the repos of interest `ipm` fetches, pins and catalogs. The
 | `$IPM_HOME/sources/.pnpmfile.cjs` | pnpm hooks, rewritten by `ipm catalog sync` on every run | No |
 | `$IPM_HOME/store/` | ipm's own pnpm content-addressable store (`--store-dir`) | No |
 | `$IPM_CACHE_DIR/catalog/*.jsonl` | The catalog, written by `ipm catalog rebuild`; `github.jsonl` by `ipm marketplace stats` | No — rebuildable |
-| `$IPM_CACHE_DIR/typesense/` | Search server data and API key (`ipm catalog serve`) | No — rebuildable |
+| `$IPM_CACHE_DIR/typesense/` | Search server data, API key and `loaded`, the digest of the last full load (`ipm catalog serve`) | No — rebuildable |
 
 `IPM_HOME` defaults to `~/Library/ipm` on macOS, `$XDG_DATA_HOME/ipm` (else `~/.local/share/ipm`) on Linux and `%LOCALAPPDATA%\ipm` on Windows. `IPM_CACHE_DIR` defaults to `~/Library/Caches/ipm` on macOS, `$XDG_CACHE_HOME/ipm` (else `~/.cache/ipm`) on Linux and `%LOCALAPPDATA%\ipm\cache` on Windows. `XDG_DATA_HOME` and `XDG_CACHE_HOME` are honoured on every OS. Both overrides must be absolute paths.
 

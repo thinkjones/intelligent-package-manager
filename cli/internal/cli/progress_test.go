@@ -72,7 +72,7 @@ func TestOnboardProgressInTerminal(t *testing.T) {
 		"✓ sync · ",
 		"] 3/5 stats · 3/3 o/",
 		"✓ stats · 3 fetched, 0 skipped, 0 failed\n",
-		"- search skipped: start Docker, then ipm catalog serve && ipm catalog rebuild\n",
+		"- search skipped: start Docker, then ipm catalog serve\n",
 		"✓ library ready — 3 sources, 3 artifacts\n",
 	} {
 		if !strings.Contains(out, want) {
