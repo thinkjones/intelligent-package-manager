@@ -128,6 +128,8 @@ ipm pack build
 
 `ipm pack build` writes `.ipm/` in the project (`ipm pack new` already created `ipm.toml`) and ends with the command to install the result. It also writes `.ipm/build.stamp`, which lets `ipm install` skip a build that is already current.
 
+In a hurry? `ipm add <id>…` does all of this and the install below in one step: it adds to the project's pack (creating one named after the folder when there is none), builds it and installs it into Claude Code.
+
 ## 4. Use it in Claude Code
 
 ```bash

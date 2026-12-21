@@ -287,6 +287,22 @@ Repos come from your home, not the project. A repo whose synced source (`$IPM_HO
 | `--update` | Re-pin every item to the commit in your current catalog, instead of keeping the pins in `.ipm/ipm.lock`. |
 | `--no-validate` | Skip `claude plugin validate --strict`. |
 
+### `ipm add`
+
+```text
+ipm add <id>... [-p|--pack NAME] [-g] [--no-install]
+```
+
+`ipm pack add`, `ipm pack build` and `ipm install` in one step. The pack is `--pack` (created when missing), else the scope's only pack, else a new pack named after the project folder (`global` with `-g`); with several packs and no `--pack` it is a usage error listing them. After adding, it installs the pack again wherever its recorded installs say (each builds when stale), or, with none recorded, into Claude Code as `ipm install claude` does (project scope; user scope with `-g`) and records that install.
+
+Every ID, the recorded targets and, when it will be needed, `claude` on PATH are checked before anything is written. A failed install leaves the items in the pack and exits 1; rerun `ipm install` once it is fixed.
+
+| Flag | Does |
+| --- | --- |
+| `-p`, `--pack NAME` | The pack to add to; created if missing. |
+| `-g` | Use your user scope. |
+| `--no-install` | Add and build only. |
+
 ### `ipm install`
 
 ```text

@@ -341,25 +341,11 @@ func editLocal(sys System, scope project.Scope, verb, name string, agents, skill
 // refusal writes nothing; IDs already in the pack are skipped. ipm pack add
 // and the TUI share it.
 func addToPack(sys System, scope project.Scope, name string, ids []string) (project.Pack, error) {
+	if err := checkPickable(sys, name, ids); err != nil {
+		return project.Pack{}, err
+	}
 	return editPack(scope, name, func(p *project.Pack) error {
-		paths, err := ipmPaths(sys)
-		if err != nil {
-			return err
-		}
-		g, err := catgraph.Load(paths.Catalog())
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			if err := pickable(g, name, id); err != nil {
-				return err
-			}
-		}
-		for _, id := range ids {
-			if !slices.Contains(p.Items, id) {
-				p.Items = append(p.Items, id)
-			}
-		}
+		appendItems(p, ids)
 		return nil
 	})
 }

@@ -86,6 +86,9 @@ ipm search tdd --type skill              # each hit shows its ID
 ipm pack new my-pack --description "My picks"
 ipm pack add my-pack 'skill:obra/superpowers:skills/test-driven-development'
 ipm install claude my-pack                # build, then into Claude Code, for this project
+
+# or all three in one step
+ipm add 'skill:obra/superpowers:skills/test-driven-development'
 ```
 
 The [build your own plugin](https://thinkjones.github.io/intelligent-package-manager/guides/build-a-plugin.html) guide walks through a pack built from several repos. Prefer keys to IDs? [`ipm tui`](https://thinkjones.github.io/intelligent-package-manager/guides/tui.html) does the same search, collect, build and install in one screen.
@@ -103,6 +106,7 @@ The [build your own plugin](https://thinkjones.github.io/intelligent-package-man
 | `ipm show <id>`, `ipm show tree`, `ipm show graph` | Inspect an artifact and its relationships |
 | `ipm pack new\|add\|remove\|list\|show` | Edit packs in `ipm.toml` (`-g` for your user scope) |
 | `ipm pack build [--update]` | Build every pack into a plugin and validate it |
+| `ipm add <id>… [-p pack] [--no-install]` | Add to a pack, build it and install it, in one step |
 | `ipm install claude [pack] [--scope] [--path]` | Build when stale, then install a pack into Claude Code; bare `ipm install` replays recorded installs |
 | `ipm install gascity [pack] [-C DIR] [--name N]` | Build when stale, then write a pack (every pack, without one) as a Gas City pack folder and print how to import it |
 | `ipm install muse [pack]` | Build when stale, then install a pack and each of its whole plugins into Muse Code |

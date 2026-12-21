@@ -144,6 +144,7 @@ Config
 		newSearchCmd(sys),
 		newShowCmd(sys),
 		newPackCmd(sys),
+		newAddCmd(sys),
 		newInstallCmd(sys),
 		newTuiCmd(sys),
 		newDoctorCmd(sys),
@@ -172,7 +173,7 @@ Config
 	groups := map[string]string{
 		"onboard": "start", "marketplace": "market",
 		"catalog": "catalog", "search": "catalog", "show": "catalog",
-		"pack": "packs", "install": "packs",
+		"pack": "packs", "add": "packs", "install": "packs",
 		"tui": "tools", "doctor": "tools", "uninstall": "tools",
 	}
 	for _, c := range root.Commands() {
