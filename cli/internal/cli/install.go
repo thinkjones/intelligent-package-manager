@@ -129,17 +129,7 @@ func replayInstalls(sys System, global bool) error {
 	if len(unknown) > 0 {
 		return fmt.Errorf("%s\nnothing was installed; remove the stale record from %s or upgrade ipm", strings.Join(unknown, "\n"), file)
 	}
-	failed := 0
-	for _, rec := range recs {
-		done, err := installers[rec.Target](sys, scope, rec.Pack, rec.Install, installOpts{Global: global}, sys.Stdout)
-		if err != nil {
-			failed++
-			fmt.Fprintf(sys.Stdout, "%s %s: %v\n", bad, describeRecord(rec), err)
-			continue
-		}
-		fmt.Fprintf(sys.Stdout, "%s installed %s\n", ok, done)
-	}
-	if failed > 0 {
+	if failed := installRecords(sys, scope, global, recs); failed > 0 {
 		fmt.Fprintf(sys.Stdout, "%s %d of %d recorded installs failed; if a record is stale, remove it from %s\n", bad, failed, len(recs), file)
 		return &ExitError{Code: 1}
 	}

@@ -188,8 +188,11 @@ Rerun `ipm pack build` after every change. Items you remove leave no files behin
 
 ```bash
 ipm catalog sync --upgrade   # move your sources to their latest commits
-ipm pack build --update   # re-pin every item to your current catalog
+ipm outdated                 # list the items whose pin differs from your catalog
+ipm update                   # re-pin them, rebuild and reinstall where recorded
 ```
+
+`ipm update csharp-sdlc` re-pins only that pack's repos. `ipm pack build --update` re-pins everything without reinstalling.
 
 ## Don't edit the built files
 

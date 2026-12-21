@@ -24,6 +24,37 @@ import (
 
 var ownerRepo = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
 
+// Pin is the lock item a build pins for catalog record r: its repo, path
+// and commit, and for an external plugin its upstream entry, for a Copilot
+// plugin its skills, for a local whole plugin its parts.
+func Pin(id string, r map[string]any) project.LockItem {
+	it := project.LockItem{ID: id, Type: str(r, "type"), Name: str(r, "name"), Repo: str(r, "repo"), Path: str(r, "path"), SHA: str(r, "commit")}
+	switch it.Type {
+	case catalog.TypePlugin:
+		if it.Path != "" {
+			it.Parts = pluginParts(r)
+		}
+		if entry, ok := r["entry"].(map[string]any); ok && strings.Contains(id, "#") {
+			b, _ := json.Marshal(entry)
+			it.Source = string(b)
+		}
+	case catalog.TypeCopilotPlugin:
+		skills := strs(r["skills"])
+		b, _ := json.Marshal(skills)
+		it.Source = string(b)
+	}
+	return it
+}
+
+// CopilotSkills is the skill IDs a Copilot plugin's lock item pins.
+func CopilotSkills(it project.LockItem) []string {
+	if it.Type != catalog.TypeCopilotPlugin {
+		return nil
+	}
+	skills, _ := copilotSkills(it)
+	return skills
+}
+
 // Resolve finds every item the packs name — in lock first, then the catalog
 // — keyed by ID. A copilot plugin's skills are resolved too; its Source
 // lists their IDs (JSON). External and inline plugins carry their upstream
@@ -82,21 +113,7 @@ func Resolve(packs []project.Pack, lock map[string]project.LockItem, catalogDir 
 		if r == nil {
 			return fmt.Errorf("%s is not in the catalog or ipm.lock — drop it with `ipm pack remove %s %s`, or run `ipm catalog sync` if it's new upstream", id, packName, id)
 		}
-		it := project.LockItem{ID: id, Type: str(r, "type"), Name: str(r, "name"), Repo: str(r, "repo"), Path: str(r, "path"), SHA: str(r, "commit")}
-		switch it.Type {
-		case catalog.TypePlugin:
-			if it.Path != "" {
-				it.Parts = pluginParts(r)
-			}
-			if entry, ok := r["entry"].(map[string]any); ok && strings.Contains(id, "#") {
-				b, _ := json.Marshal(entry)
-				it.Source = string(b)
-			}
-		case catalog.TypeCopilotPlugin:
-			skills := strs(r["skills"])
-			b, _ := json.Marshal(skills)
-			it.Source = string(b)
-		}
+		it := Pin(id, r)
 		if err := check(it); err != nil {
 			return fmt.Errorf("%s in the catalog: %v", id, err)
 		}

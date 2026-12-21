@@ -140,6 +140,13 @@ func runBuild(sys System, global, update, noValidate bool) error {
 // build is ipm pack build; hints adds the commands to install the result in
 // Claude Code, which install claude runs itself instead.
 func build(sys System, global, update, noValidate, hints bool) error {
+	return buildDropping(sys, global, update, nil, noValidate, hints)
+}
+
+// buildDropping is build that first drops the pins of the IDs in drop from
+// the lock it reads, so they resolve again from the catalog. The lock on
+// disk changes only when the build succeeds.
+func buildDropping(sys System, global, update bool, drop map[string]bool, noValidate, hints bool) error {
 	scope, err := currentScope(sys, global)
 	if err != nil {
 		return err
@@ -160,6 +167,9 @@ func build(sys System, global, update, noValidate, hints bool) error {
 	if !update {
 		if lock, err = project.LoadLock(dir); err != nil {
 			return err
+		}
+		for id := range drop {
+			delete(lock, id)
 		}
 	}
 	packs, localWarns, err := assemble.WithLocal(scope.Root, packs, lock)

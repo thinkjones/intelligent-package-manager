@@ -62,10 +62,10 @@ To move every item to newer commits, one person runs:
 
 ```bash
 ipm catalog sync --upgrade
-ipm pack build --update
+ipm update
 ```
 
-and commits the new lock. Review the diff of `.ipm/ipm.lock` like any dependency bump: it shows each item's old and new commit.
+and commits the new lock. `ipm outdated` exits 1 while any pin differs from the catalog, so a scheduled job can say when a bump is due. Review the diff of `.ipm/ipm.lock` like any dependency bump: it shows each item's old and new commit.
 
 ## Trust
 
