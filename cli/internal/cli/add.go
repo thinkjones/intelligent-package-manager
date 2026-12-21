@@ -106,17 +106,7 @@ func runAdd(sys System, global bool, packName string, ids []string, noInstall bo
 		fmt.Fprintf(sys.Stdout, "%s installed %s\n", ok, done)
 		return nil
 	}
-	failed := 0
-	for _, rec := range recs {
-		done, err := installers[rec.Target](sys, scope, rec.Pack, rec.Install, installOpts{Global: global}, sys.Stdout)
-		if err != nil {
-			failed++
-			fmt.Fprintf(sys.Stdout, "%s %s: %v\n", bad, describeRecord(rec), err)
-			continue
-		}
-		fmt.Fprintf(sys.Stdout, "%s installed %s\n", ok, done)
-	}
-	if failed > 0 {
+	if failed := installRecords(sys, scope, global, recs); failed > 0 {
 		fmt.Fprintf(sys.Stdout, "%s %d of %d installs of %s failed; the items are in the pack, so rerun `ipm install` once it is fixed\n", bad, failed, len(recs), name)
 		return &ExitError{Code: 1}
 	}

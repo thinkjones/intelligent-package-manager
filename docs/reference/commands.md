@@ -303,6 +303,22 @@ Every ID, the recorded targets and, when it will be needed, `claude` on PATH are
 | `-g` | Use your user scope. |
 | `--no-install` | Add and build only. |
 
+### `ipm outdated`
+
+```text
+ipm outdated [-g]
+```
+
+Lists the pack items whose pin in `.ipm/ipm.lock` differs from your catalog, one row each: `PACK`, `STATUS`, `PINNED`, `CATALOG` (7 characters of the commit, `entry` for an external plugin pinned by its upstream entry, `—` for none) and `ITEM`. The status is `behind` (the catalog has another commit or entry), `not built` (not in the lock yet) or `gone from catalog`. It reads only the lock and the catalog, never the network: run `ipm catalog sync --upgrade` first to fetch newer upstream commits. Exits 1 when any row is listed, so CI can use it; with none it prints `✓ every pin matches your catalog (N item(s) in M pack(s))` and exits 0.
+
+### `ipm update`
+
+```text
+ipm update [pack]... [-g]
+```
+
+Re-pins every item of the named packs (every pack, without names; the same as `ipm pack build --update`) to your catalog, rebuilds, prints each pin that moved as `✓ <id>  <old> → <new>`, then installs the affected packs again wherever their recorded installs say. A repo has one pin in a lock, so naming a pack also moves the items of other packs from the same repos, and those packs are reinstalled too. Recorded targets are checked before anything is built; a failed install exits 1 with the new pins built, so rerun `ipm install` once it is fixed.
+
 ### `ipm install`
 
 ```text
@@ -509,7 +525,7 @@ The old command names are removed. Typing one is a usage error (exit 2) that nam
 | Code | Means |
 | --- | --- |
 | `0` | Success |
-| `1` | Failure: a bad source, pnpm missing or failed, unsynced sources, an item not found or not pickable, validation failed, a failed `onboard` step, or a `doctor` problem |
+| `1` | Failure: a bad source, pnpm missing or failed, unsynced sources, an item not found or not pickable, validation failed, a failed `onboard` step, a `doctor` problem, or a pin `ipm outdated` lists |
 | `2` | A malformed command line |
 
 ## Environment

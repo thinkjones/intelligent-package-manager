@@ -107,6 +107,7 @@ The [build your own plugin](https://thinkjones.github.io/intelligent-package-man
 | `ipm pack new\|add\|remove\|list\|show` | Edit packs in `ipm.toml` (`-g` for your user scope) |
 | `ipm pack build [--update]` | Build every pack into a plugin and validate it |
 | `ipm add <id>… [-p pack] [--no-install]` | Add to a pack, build it and install it, in one step |
+| `ipm outdated`, `ipm update [pack]…` | List pins that differ from your catalog; re-pin, rebuild and reinstall |
 | `ipm install claude [pack] [--scope] [--path]` | Build when stale, then install a pack into Claude Code; bare `ipm install` replays recorded installs |
 | `ipm install gascity [pack] [-C DIR] [--name N]` | Build when stale, then write a pack (every pack, without one) as a Gas City pack folder and print how to import it |
 | `ipm install muse [pack]` | Build when stale, then install a pack and each of its whole plugins into Muse Code |
