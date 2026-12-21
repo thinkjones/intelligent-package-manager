@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/thinkjones/intelligent-package-manager/cli/internal/search"
+	"github.com/thinkjones/intelligent-package-manager/cli/internal/typesense"
 
 	"github.com/spf13/cobra"
 )
@@ -70,23 +71,77 @@ func outputWidth(sys System) int {
 // maxPage is Typesense's largest page size.
 const maxPage = 250
 
-func runSearch(sys System, q search.Query, all, asJSON, explain, ids bool) error {
+// searcher runs ipm search one page at a time: on the search server when it
+// answers the first page, else by keyword over the catalog, after one notice
+// on stderr saying why. Once the server has answered, its errors are errors:
+// falling back between pages would mix two rankings.
+type searcher struct {
+	sys      System
+	client   *typesense.Client
+	answered bool
+	docs     []map[string]any
+	// top is the best keyword score of a local search, across every page.
+	top int64
+}
+
+func newSearcher(sys System) *searcher {
+	s := &searcher{sys: sys}
 	c, err := tsClient(sys)
 	if err != nil {
-		return err
+		s.fallBack(err)
+		return s
 	}
+	s.client = c
+	return s
+}
+
+func (s *searcher) fallBack(reason error) {
+	s.client = nil
+	fmt.Fprintf(s.sys.Stderr, "%s keyword search over the catalog: %v\n", warn, reason)
+}
+
+func (s *searcher) find(q search.Query) (typesense.Result, error) {
+	if s.client != nil {
+		res, err := s.client.Search(search.Collection, q.Params())
+		switch {
+		case err == nil:
+			s.answered = true
+			return res, nil
+		case s.answered:
+			return typesense.Result{}, tsError(err)
+		}
+		s.fallBack(tsError(err))
+	}
+	start := s.sys.Now()
+	if s.docs == nil {
+		p, err := ipmPaths(s.sys)
+		if err != nil {
+			return typesense.Result{}, err
+		}
+		if s.docs, err = search.Documents(p.Catalog()); err != nil {
+			return typesense.Result{}, err
+		}
+	}
+	res, top := search.Local(s.docs, q)
+	res.SearchTimeMS = int(s.sys.Now().Sub(start).Milliseconds())
+	s.top = top
+	return res, nil
+}
+
+func runSearch(sys System, q search.Query, all, asJSON, explain, ids bool) error {
+	s := newSearcher(sys)
 	if all {
 		q.Limit, q.Page = maxPage, 1
 	}
-	res, err := c.Search(search.Collection, q.Params())
+	res, err := s.find(q)
 	if err != nil {
-		return tsError(err)
+		return err
 	}
 	for all && len(res.Hits) < res.Found && q.Page*maxPage < res.Found {
 		q.Page++
-		more, err := c.Search(search.Collection, q.Params())
+		more, err := s.find(q)
 		if err != nil {
-			return tsError(err)
+			return err
 		}
 		if len(more.Hits) == 0 {
 			break
@@ -112,11 +167,11 @@ func runSearch(sys System, q search.Query, all, asJSON, explain, ids bool) error
 		}
 		return nil
 	}
-	o := search.TableOptions{Width: outputWidth(sys), Explain: explain}
-	if q.Keyword && q.Page > 1 {
+	o := search.TableOptions{Width: outputWidth(sys), Explain: explain, TopTextMatch: s.top}
+	if s.client != nil && q.Keyword && q.Page > 1 {
 		first := q
 		first.Page, first.Limit = 1, 1
-		if best, err := c.Search(search.Collection, first.Params()); err == nil && len(best.Hits) > 0 {
+		if best, err := s.client.Search(search.Collection, first.Params()); err == nil && len(best.Hits) > 0 {
 			o.TopTextMatch = best.Hits[0].TextMatch
 		}
 	}

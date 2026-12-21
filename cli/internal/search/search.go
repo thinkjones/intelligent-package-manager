@@ -193,14 +193,7 @@ func (q Query) Params() url.Values {
 	p.Set("sort_by", "_text_match:desc,used_by:desc,stars:desc")
 	p.Set("facet_by", "type")
 	p.Set("num_typos", "2")
-	limit := q.Limit
-	switch {
-	case limit <= 0:
-		limit = 20
-	case limit > 250:
-		limit = 250
-	}
-	p.Set("per_page", strconv.Itoa(limit))
+	p.Set("per_page", strconv.Itoa(pageSize(q.Limit)))
 	if q.Page > 0 {
 		p.Set("page", strconv.Itoa(q.Page))
 	}
@@ -225,6 +218,17 @@ func (q Query) Params() url.Values {
 		p.Set("filter_by", strings.Join(filters, " && "))
 	}
 	return p
+}
+
+// pageSize is a Limit as a page size: 20 when unset, at most 250.
+func pageSize(limit int) int {
+	switch {
+	case limit <= 0:
+		return 20
+	case limit > 250:
+		return 250
+	}
+	return limit
 }
 
 // Stars abbreviates a star count: 999, 31.2k, 297k, 1.2M.
@@ -302,10 +306,7 @@ func Table(w io.Writer, res typesense.Result, o TableOptions) {
 	ids := []string{""}
 	for _, h := range res.Hits {
 		d := h.Document
-		stars := 0
-		if f, ok := d["stars"].(float64); ok {
-			stars = int(f)
-		}
+		stars := Num(d["stars"])
 		plugins := strings.Join(strs(d["plugin_names"]), ", ")
 		if plugins == "" {
 			plugins = "—"
@@ -325,8 +326,8 @@ func Table(w io.Writer, res typesense.Result, o TableOptions) {
 		if ext, _ := d["external"].(bool); ext {
 			name = "↗ " + name
 		}
-		if n, ok := d["used_by"].(float64); ok && n > 0 {
-			used = "↗" + strconv.Itoa(int(n))
+		if n := Num(d["used_by"]); n > 0 {
+			used = "↗" + strconv.Itoa(n)
 		}
 		rows = append(rows, append(row, str(d, "type"), name, str(d, "repo"), used, Stars(stars), plugins, str(d, "description")))
 		ids = append(ids, str(d, "id"))

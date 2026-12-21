@@ -73,6 +73,7 @@ Start with `ipm doctor`: it checks everything `ipm` depends on and says what to 
 
 | Message | Cause and fix |
 | --- | --- |
+| `! keyword search over the catalog: …` | `ipm search` couldn't use the search server, for the reason after the colon, and searched the catalog by keyword instead. The results are real; for semantic search, do what the reason says. |
 | `the search server is not running — run ipm catalog serve`, `no search server set up — run ipm catalog serve` | Run `ipm catalog serve`. |
 | `Docker is not running`, `ipm catalog serve runs Typesense in Docker` | Start or install Docker (or OrbStack). |
 | `the search index is empty — run ipm catalog rebuild` | Run `ipm catalog rebuild`. |

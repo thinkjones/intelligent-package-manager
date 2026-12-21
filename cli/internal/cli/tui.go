@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 
@@ -54,7 +53,7 @@ func runTui(sys System, global bool) error {
 		return err
 	}
 	m := tui.New(tui.Deps{
-		Searcher:    newTuiSearcher(sys, g, p.Catalog()),
+		Searcher:    newTuiSearcher(sys, p.Catalog()),
 		Catalog:     tuiCatalog{g},
 		Packs:       tuiPacks{sys: sys, scope: scope, global: global},
 		Builder:     tuiBuilder{sys: sys, global: global},
@@ -75,20 +74,19 @@ const (
 // otherwise with keywords over the catalog.
 type tuiSearcher struct {
 	sys        System
-	g          *catgraph.Graph
 	catalogDir string
 
 	// mu guards the fields below: searches run on Bubble Tea's command
 	// goroutines while ctrl+r rechecks on its update goroutine.
-	mu      sync.Mutex
-	client  *typesense.Client
-	mode    string
-	notice  string
-	records []map[string]any
+	mu     sync.Mutex
+	client *typesense.Client
+	mode   string
+	notice string
+	docs   []map[string]any
 }
 
-func newTuiSearcher(sys System, g *catgraph.Graph, catalogDir string) *tuiSearcher {
-	s := &tuiSearcher{sys: sys, g: g, catalogDir: catalogDir}
+func newTuiSearcher(sys System, catalogDir string) *tuiSearcher {
+	s := &tuiSearcher{sys: sys, catalogDir: catalogDir}
 	s.Recheck()
 	return s
 }
@@ -130,13 +128,9 @@ func (s *tuiSearcher) Recheck() {
 	}
 }
 
+// Search runs on the server in hybrid mode, else by keyword over the catalog
+// (search.Local). A blank query is every document the filters keep.
 func (s *tuiSearcher) Search(_ context.Context, q string, f tui.Filter) (tui.Results, error) {
-	s.mu.Lock()
-	client := s.client
-	s.mu.Unlock()
-	if client == nil {
-		return s.local(q, f)
-	}
 	query := search.Query{Text: q, Limit: tuiLimit}
 	if f.Type != "" {
 		query.Types = []string{f.Type}
@@ -145,130 +139,52 @@ func (s *tuiSearcher) Search(_ context.Context, q string, f tui.Filter) (tui.Res
 		query.Repos = []string{f.Repo}
 	}
 	if strings.TrimSpace(q) == "" {
-		// Typesense's "every document", narrowed by the filters.
 		query.Text = "*"
 	}
-	res, err := client.Search(search.Collection, query.Params())
-	if err != nil {
-		return tui.Results{}, tsError(err)
-	}
+	s.mu.Lock()
+	client := s.client
+	s.mu.Unlock()
+	var res typesense.Result
 	var top int64
-	for _, h := range res.Hits {
-		top = max(top, h.TextMatch)
+	if client == nil {
+		docs, err := s.catalogDocs()
+		if err != nil {
+			return tui.Results{}, err
+		}
+		res, top = search.Local(docs, query)
+	} else {
+		var err error
+		if res, err = client.Search(search.Collection, query.Params()); err != nil {
+			return tui.Results{}, tsError(err)
+		}
+		for _, h := range res.Hits {
+			top = max(top, h.TextMatch)
+		}
 	}
 	out := tui.Results{Found: res.Found}
 	for _, h := range res.Hits {
 		d := h.Document
 		hit := tui.Hit{ID: str(d, "id"), Type: str(d, "type"), Name: str(d, "name"), Repo: str(d, "repo"),
-			Description: str(d, "description"), Plugins: strList(d["plugin_names"]), Score: search.Score(h, top)}
-		if n, ok := d["stars"].(float64); ok {
-			hit.Stars = int(n)
-		}
-		if n, ok := d["used_by"].(float64); ok {
-			hit.UsedBy = int(n)
-		}
+			Description: str(d, "description"), Plugins: strList(d["plugin_names"]), Score: search.Score(h, top),
+			Stars: search.Num(d["stars"]), UsedBy: search.Num(d["used_by"])}
 		hit.External, _ = d["external"].(bool)
 		out.Hits = append(out.Hits, hit)
 	}
 	return out, nil
 }
 
-func (s *tuiSearcher) local(q string, f tui.Filter) (tui.Results, error) {
+// catalogDocs is the catalog as search documents, read once.
+func (s *tuiSearcher) catalogDocs() ([]map[string]any, error) {
 	s.mu.Lock()
-	if s.records == nil {
-		var all []map[string]any
-		for _, typ := range catalog.Types {
-			recs, err := catalog.Load(s.catalogDir, typ)
-			if err != nil {
-				s.mu.Unlock()
-				return tui.Results{}, err
-			}
-			all = append(all, recs...)
+	defer s.mu.Unlock()
+	if s.docs == nil {
+		docs, err := search.Documents(s.catalogDir)
+		if err != nil {
+			return nil, err
 		}
-		s.records = all
+		s.docs = docs
 	}
-	records := s.records
-	s.mu.Unlock()
-	stars := func(string) (int, bool) { return 0, false }
-	usedBy := func(string) int { return 0 }
-	if s.g != nil {
-		stars = s.g.Stars
-		usedBy = func(repo string) int { return len(s.g.UsedBy(repo)) }
-	}
-	return localSearch(records, stars, usedBy, q, f), nil
-}
-
-// localSearch ranks catalog records by the query's words, ignoring case: 4
-// for each word in the name, 3 in the repo, 3 in an owning plugin's name, 2
-// in the description and 2 in the tags. Ties go to the repo more other repos
-// use, then to more stars, then to the ID. It returns the best 50. A Repo
-// filter keeps that repo's records, ignoring case; with it, an empty query
-// matches all of them.
-func localSearch(records []map[string]any, stars func(repo string) (int, bool), usedBy func(repo string) int, q string, f tui.Filter) tui.Results {
-	terms := strings.Fields(strings.ToLower(q))
-	pluginNames := map[string]string{}
-	for _, r := range records {
-		if t := str(r, "type"); t == catalog.TypePlugin || t == catalog.TypeCopilotPlugin {
-			pluginNames[str(r, "id")] = strings.ToLower(str(r, "name"))
-		}
-	}
-	type scored struct {
-		hit   tui.Hit
-		score int
-	}
-	var all []scored
-	for _, r := range records {
-		if f.Type != "" && str(r, "type") != f.Type {
-			continue
-		}
-		name, desc := strings.ToLower(str(r, "name")), strings.ToLower(str(r, "description"))
-		repo := strings.ToLower(str(r, "repo"))
-		if f.Repo != "" && repo != strings.ToLower(f.Repo) {
-			continue
-		}
-		tags := strings.ToLower(strings.Join(strList(r["tags"]), " "))
-		var owners []string
-		for _, p := range strList(r["plugins"]) {
-			owners = append(owners, pluginNames[p])
-		}
-		plugins := strings.Join(owners, " ")
-		score := 0
-		for _, t := range terms {
-			for _, field := range []struct {
-				text   string
-				weight int
-			}{{name, 4}, {repo, 3}, {plugins, 3}, {desc, 2}, {tags, 2}} {
-				if strings.Contains(field.text, t) {
-					score += field.weight
-				}
-			}
-		}
-		if score == 0 && (len(terms) > 0 || f.Repo == "") {
-			continue
-		}
-		hit := tui.Hit{ID: str(r, "id"), Type: str(r, "type"), Name: str(r, "name"), Repo: str(r, "repo"), Description: str(r, "description")}
-		hit.Stars, _ = stars(hit.Repo)
-		hit.UsedBy = usedBy(hit.Repo)
-		all = append(all, scored{hit, score})
-	}
-	sort.Slice(all, func(i, j int) bool {
-		a, b := all[i], all[j]
-		if a.score != b.score {
-			return a.score > b.score
-		}
-		if a.hit.UsedBy != b.hit.UsedBy {
-			return a.hit.UsedBy > b.hit.UsedBy
-		}
-		if a.hit.Stars != b.hit.Stars {
-			return a.hit.Stars > b.hit.Stars
-		}
-		return a.hit.ID < b.hit.ID
-	})
-	out := tui.Results{Found: len(all)}
-	for i := range min(tuiLimit, len(all)) {
-		out.Hits = append(out.Hits, all[i].hit)
-	}
-	return out
+	return s.docs, nil
 }
 
 // tuiCatalog describes artifacts from the catalog graph.
@@ -427,9 +343,14 @@ func str(m map[string]any, k string) string {
 	return s
 }
 
+// strList is a list of strings from a server's JSON ([]any) or from
+// search.Documents ([]string).
 func strList(v any) []string {
 	var out []string
-	if l, ok := v.([]any); ok {
+	switch l := v.(type) {
+	case []string:
+		out = append(out, l...)
+	case []any:
 		for _, x := range l {
 			if s, ok := x.(string); ok {
 				out = append(out, s)
