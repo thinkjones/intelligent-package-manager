@@ -457,13 +457,15 @@ func withCatalog(t *testing.T, root string, n int) {
 	write(t, filepath.Join(cacheOf(root), "typesense", "api-key"), "k")
 }
 
-// tsRecorder is a fake Typesense that records requests and answers imports
-// with one result line per document; fail names IDs to reject.
+// tsRecorder is a fake Typesense that records requests, is healthy, holds
+// docs documents and answers imports with one result line per document;
+// fail names IDs to reject.
 type tsRecorder struct {
 	mu       sync.Mutex
 	requests []string
 	batches  []int
 	status   int
+	docs     int
 	fail     map[string]bool
 }
 
@@ -490,7 +492,68 @@ func (r *tsRecorder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		return
 	}
-	fmt.Fprint(w, `{}`)
+	switch {
+	case req.URL.Path == "/health":
+		fmt.Fprint(w, `{"ok":true}`)
+	case req.Method == "GET" && req.URL.Path == "/collections/artifacts":
+		fmt.Fprintf(w, `{"num_documents":%d}`, r.docs)
+	default:
+		fmt.Fprint(w, `{}`)
+	}
+}
+
+// imports is how many import requests r has seen.
+func (r *tsRecorder) imports() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, q := range r.requests {
+		if strings.HasSuffix(q, "/import") {
+			n++
+		}
+	}
+	return n
+}
+
+func TestServeLoadsTheCatalogWhenTheIndexDiffers(t *testing.T) {
+	f, root := dockerFake(t, result{"true\n", nil})
+	withCatalog(t, root, 3)
+	rec := &tsRecorder{}
+	srv := httptest.NewServer(rec)
+	t.Cleanup(srv.Close)
+	typesenseAt(f, srv)
+	serve := func(want int, why string) {
+		t.Helper()
+		before := rec.imports()
+		f.out.Reset()
+		if err := f.run("catalog", "serve"); err != nil {
+			t.Fatalf("%s: %v\n%s", why, err, f.out.String())
+		}
+		if got := rec.imports() - before; got != want {
+			t.Errorf("%s: %d import(s), want %d\n%s", why, got, want, f.out.String())
+		}
+	}
+	serve(1, "an empty index is loaded")
+	if !strings.Contains(f.out.String(), "3 imported") {
+		t.Errorf("load output:\n%s", f.out.String())
+	}
+	rec.docs = 3
+	serve(0, "an index loaded from this catalog is kept")
+	if !strings.Contains(f.out.String(), "✓ search index current (3 document(s))") {
+		t.Errorf("current:\n%s", f.out.String())
+	}
+	write(t, filepath.Join(cacheOf(root), "catalog", "github.jsonl"), `{"repo":"o/r","stars":5}`+"\n")
+	serve(1, "the same count with new stars is loaded again")
+	rec.docs = 2
+	serve(1, "a count that differs is loaded again")
+	rec.docs = 3
+	write(t, filepath.Join(cacheOf(root), "catalog", "github.jsonl"), `{"repo":"o/r","stars":6}`+"\n")
+	rec.fail = map[string]bool{"skill:o/r:s0001": true}
+	if err := f.run("catalog", "serve"); err == nil {
+		t.Error("a failed load exits 1")
+	}
+	rec.fail = nil
+	serve(1, "after a failed load nothing counts as current")
 }
 
 func loadFake(t *testing.T, n int) (*fake, *tsRecorder) {
@@ -652,7 +715,7 @@ func TestSearchFallsBackToKeywordsOverTheCatalog(t *testing.T) {
 	}
 	check("no server set up", newFake(checkout(t)), "run `ipm catalog serve`")
 	f, _ := searchFake(t, 404)
-	check("no index", f, "ipm catalog rebuild")
+	check("no index", f, "the search index is empty — run `ipm catalog serve`")
 	srv := httptest.NewServer(http.NotFoundHandler())
 	typesenseAt(f, srv)
 	srv.Close()
@@ -896,7 +959,7 @@ func TestDoctorWarnsOnEmptyIndex(t *testing.T) {
 	write(t, filepath.Join(cacheOf(root), "typesense", "api-key"), "k")
 	typesenseAt(f, healthy(t, 0))
 	f.run("doctor")
-	if !strings.Contains(f.out.String(), "! typesense") || !strings.Contains(f.out.String(), "ipm catalog rebuild") {
+	if !strings.Contains(f.out.String(), "! typesense") || !strings.Contains(f.out.String(), "the index is empty — run `ipm catalog serve`") {
 		t.Errorf("doctor:\n%s", f.out.String())
 	}
 }
@@ -1195,7 +1258,7 @@ func TestServeRemovesLegacyContainer(t *testing.T) {
 	if callWith(f, "docker rm -f aihs-typesense") == "" || callWith(f, "docker run -d --name ipm-typesense") == "" {
 		t.Errorf("calls %v", f.calls)
 	}
-	if !strings.Contains(f.out.String(), "ipm catalog rebuild") {
+	if !strings.Contains(f.out.String(), "removing the old aihs-typesense container") || !strings.Contains(f.out.String(), "`ipm catalog sync` builds it and loads search") {
 		t.Errorf("output:\n%s", f.out.String())
 	}
 }
@@ -1918,7 +1981,7 @@ func TestTuiSearcherFallsBack(t *testing.T) {
 	f = newFake(root)
 	typesenseAt(f, srv)
 	s = newTuiSearcher(f.system(), "")
-	if s.Mode() != "local" || s.Notice() != "search index empty — run `ipm catalog rebuild`" {
+	if s.Mode() != "local" || s.Notice() != "search index empty — run `ipm catalog serve`" {
 		t.Errorf("empty index: mode %q notice %q", s.Mode(), s.Notice())
 	}
 	docs = 3
@@ -2437,7 +2500,7 @@ func TestCatalogSyncWithoutDocker(t *testing.T) {
 	if err := f.run("catalog", "sync"); err != nil {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}
-	if !strings.Contains(f.out.String(), "ipm catalog serve") || !strings.Contains(f.out.String(), "ipm catalog rebuild") {
+	if !strings.Contains(f.out.String(), "- search not loaded: run `ipm catalog serve`, which loads it") {
 		t.Errorf("want the serve hint:\n%s", f.out.String())
 	}
 }

@@ -52,7 +52,7 @@ func loadIfUp(sys System) error {
 	if searchUp(sys) {
 		return runLoad(sys)
 	}
-	fmt.Fprintln(sys.Stdout, "- search not loaded: run `ipm catalog serve` then `ipm catalog rebuild`")
+	fmt.Fprintln(sys.Stdout, "- search not loaded: run `ipm catalog serve`, which loads it")
 	return nil
 }
 

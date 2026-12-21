@@ -82,7 +82,7 @@ func tsError(err error) error {
 	case errors.Is(err, typesense.ErrTimeout):
 		return fmt.Errorf("the search server did not answer in time — it may still be busy (see `docker logs %s`)", tsContainer)
 	case errors.Is(err, typesense.ErrNoCollection):
-		return fmt.Errorf("the search index is empty — run `ipm catalog rebuild`")
+		return fmt.Errorf("the search index is empty — run `ipm catalog serve`")
 	}
 	return err
 }
@@ -91,7 +91,7 @@ func newServeCmd(sys System) *cobra.Command {
 	var stop bool
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "start the local Typesense search server in Docker (--stop to stop it)",
+		Short: "start the local Typesense search server in Docker and load the catalog into it (--stop to stop it)",
 		Args:  noArgs,
 		RunE:  func(*cobra.Command, []string) error { return runServe(sys, stop) },
 	}
@@ -109,8 +109,9 @@ func dockerReady(sys System) error {
 	return nil
 }
 
-// runServe starts (or creates) the Typesense container and waits for it to
-// be healthy; with stop, it stops it.
+// runServe starts (or creates) the Typesense container, waits for it to be
+// healthy and loads the catalog into it unless the index already holds it;
+// with stop, it stops it.
 func runServe(sys System, stop bool) error {
 	p, err := ipmPaths(sys)
 	if err != nil {
@@ -126,14 +127,38 @@ func runServe(sys System, stop bool) error {
 		fmt.Fprintf(sys.Stdout, "%s %s stopped (data kept in %s)\n", ok, tsContainer, p.Typesense())
 		return nil
 	}
-	key, err := apiKey(p.Typesense(), true)
+	n, err := startServer(sys)
 	if err != nil {
 		return err
 	}
+	docs, err := search.Documents(p.Catalog())
+	if err != nil {
+		fmt.Fprintln(sys.Stdout, "- no catalog to load yet: `ipm catalog sync` builds it and loads search")
+		return nil
+	}
+	if indexCurrent(sys, docs, n) {
+		fmt.Fprintf(sys.Stdout, "%s search index current (%d document(s))\n", ok, n)
+		return nil
+	}
+	return loadDocs(sys, docs)
+}
+
+// startServer starts (or creates) the Typesense container and waits for it
+// to be healthy, then returns how many documents its index holds (0 for no
+// index). Docker must be ready.
+func startServer(sys System) (int, error) {
+	p, err := ipmPaths(sys)
+	if err != nil {
+		return 0, err
+	}
+	key, err := apiKey(p.Typesense(), true)
+	if err != nil {
+		return 0, err
+	}
 	if out, _ := sys.Output("", "docker", "ps", "-a", "--filter", "name=^"+legacyContainer+"$", "--format", "{{.Names}}"); strings.TrimSpace(out) == legacyContainer {
-		fmt.Fprintf(sys.Stdout, "%s removing the old %s container (ipm was called aihs); run `ipm catalog rebuild` after this\n", warn, legacyContainer)
+		fmt.Fprintf(sys.Stdout, "%s removing the old %s container (ipm was called aihs)\n", warn, legacyContainer)
 		if out, err := sys.Output("", "docker", "rm", "-f", legacyContainer); err != nil {
-			return fmt.Errorf("docker rm %s: %v: %s", legacyContainer, err, strings.TrimSpace(out))
+			return 0, fmt.Errorf("docker rm %s: %v: %s", legacyContainer, err, strings.TrimSpace(out))
 		}
 	}
 	out, err := sys.Output("", "docker", "inspect", "-f", "{{.State.Running}}", tsContainer)
@@ -142,16 +167,16 @@ func runServe(sys System, stop bool) error {
 	case "running":
 	case "stopped":
 		if out, err := sys.Output("", "docker", "start", tsContainer); err != nil {
-			return fmt.Errorf("docker start: %v: %s", err, strings.TrimSpace(out))
+			return 0, fmt.Errorf("docker start: %v: %s", err, strings.TrimSpace(out))
 		}
 	default:
 		if err := dockerRun(sys, p, key); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	c := &typesense.Client{BaseURL: tsURL, APIKey: key, HTTP: sys.HTTP}
 	if err := waitHealthy(c); err != nil {
-		return err
+		return 0, err
 	}
 	n, err := c.NumDocuments(search.Collection)
 	if errors.Is(err, typesense.ErrUnauthorized) && was != "missing" {
@@ -160,24 +185,21 @@ func runServe(sys System, stop bool) error {
 		// takes the bootstrap key from its command line, so data survives.
 		fmt.Fprintf(sys.Stdout, "%s %s holds an old API key — recreating it\n", warn, tsContainer)
 		if out, err := sys.Output("", "docker", "rm", "-f", tsContainer); err != nil {
-			return fmt.Errorf("docker rm: %v: %s", err, strings.TrimSpace(out))
+			return 0, fmt.Errorf("docker rm: %v: %s", err, strings.TrimSpace(out))
 		}
 		if err := dockerRun(sys, p, key); err != nil {
-			return err
+			return 0, err
 		}
 		if err := waitHealthy(c); err != nil {
-			return err
+			return 0, err
 		}
 		n, err = c.NumDocuments(search.Collection)
 	}
 	if err != nil && !errors.Is(err, typesense.ErrNoCollection) {
-		return tsError(err)
+		return 0, tsError(err)
 	}
 	fmt.Fprintf(sys.Stdout, "%s Typesense running at %s (container %s)\n", ok, tsURL, tsContainer)
-	if n == 0 {
-		fmt.Fprintln(sys.Stdout, "Next: ipm catalog rebuild")
-	}
-	return nil
+	return n, nil
 }
 
 // state reads `docker inspect` of the container: running, stopped or missing.
@@ -233,7 +255,7 @@ func searchHealth(sys System) ([2]string, [2]string) {
 		return dockerRow, [2]string{warn, tsError(err).Error()}
 	}
 	if n == 0 {
-		return dockerRow, [2]string{warn, "running, but the index is empty — run `ipm catalog rebuild`"}
+		return dockerRow, [2]string{warn, "running, but the index is empty — run `ipm catalog serve`"}
 	}
 	return dockerRow, [2]string{ok, fmt.Sprintf("%s, %d document(s)", tsURL, n)}
 }

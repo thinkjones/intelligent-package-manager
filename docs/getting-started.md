@@ -71,7 +71,7 @@ ipm onboard
 | `enter`, then `y` | Continue with the ticked repos |
 | `q` | Quit without adding any sources |
 
-Each repo shows its stars, language and how long ago it was last pushed (these two at 100 columns or wider), and its description; the line above the key hints shows the highlighted repo's topics and homepage. Then `ipm onboard` adds the repos as sources and runs `ipm catalog sync`, `ipm marketplace stats` and `ipm catalog serve` with `ipm catalog rebuild`, printing `✓` or `✗` for each step. While it works, one line at the bottom shows a progress bar, the step, what it is doing and the time so far, for example `[████████░░░░░░░░░░░░] 3/5 stats · 17/42 anthropics/skills · 0:48`. Stats are skipped when `gh` is missing or logged out, and search when Docker isn't running; it says so and what to run later. It ends with `✓ library ready — N sources, M artifacts` and a few searches to try.
+Each repo shows its stars, language and how long ago it was last pushed (these two at 100 columns or wider), and its description; the line above the key hints shows the highlighted repo's topics and homepage. Then `ipm onboard` adds the repos as sources and runs `ipm catalog sync`, `ipm marketplace stats` and `ipm catalog serve`, printing `✓` or `✗` for each step. While it works, one line at the bottom shows a progress bar, the step, what it is doing and the time so far, for example `[████████░░░░░░░░░░░░] 3/5 stats · 17/42 anthropics/skills · 0:48`. Stats are skipped when `gh` is missing or logged out, and search when Docker isn't running; it says so and what to run later. It ends with `✓ library ready — N sources, M artifacts` and a few searches to try.
 
 If `ipm` already has data, `ipm onboard` says what it found and asks whether to use it or back it up and start fresh. Using it keeps your sources: they show `✓` in the checklist and nothing is ticked for you. Backing up renames the home and cache folders to `<folder>.backup-YYYYMMDD-HHMM` and prints how to restore them. If a step fails, it prints the command to rerun; running `ipm onboard` again picks up where you left off.
 
@@ -102,12 +102,11 @@ ipm catalog sync
 ## 2. Search the catalog
 
 ```bash
-ipm catalog serve   # start Typesense in Docker, once per boot
-ipm catalog rebuild # rebuild the catalog and index it for search
+ipm catalog serve   # start Typesense in Docker and load the catalog, once per boot
 ipm search tdd
 ```
 
-`ipm catalog sync` and `ipm catalog rebuild` load the search index themselves when the server is up; with it off they print a hint to run `ipm catalog serve`.
+`ipm catalog serve` loads the catalog into the search index when the index doesn't hold it yet, and `ipm catalog sync` and `ipm catalog rebuild` reload it themselves while the server is up; with it off they print a hint to run `ipm catalog serve`.
 
 Each result shows a SCORE, the artifact's type, name, repo, stars, the plugins it belongs to and its description, with its **ID** on the line beneath, for example `skill:obra/superpowers:skills/test-driven-development`. IDs are how you refer to anything in `ipm`:
 

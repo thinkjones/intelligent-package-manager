@@ -35,7 +35,7 @@ Start with `ipm doctor`: it checks everything `ipm` depends on and says what to 
 | `can't read the curated list at … — pass a local copy with --list <path>` | Offline, with no cached copy. Download the list elsewhere and pass the file with `--list`. |
 | `skipped N rows without a valid owner/repo` | Some `[[repos]]` tables in the curated list lack a `repo` of the form `owner/repo`, or a `list`. The rest load; fix the list if it's yours. |
 | `- stats skipped: gh is not installed`, `… gh is not logged in (gh auth login)` | Onboard carries on without GitHub stats. Install or log in to `gh`, then run `ipm marketplace stats` and `ipm catalog rebuild`. |
-| `- search skipped: start Docker, then ipm catalog serve && ipm catalog rebuild` | Docker isn't running. Start it and run those two commands. |
+| `- search skipped: start Docker, then ipm catalog serve` | Docker isn't running. Start it and run `ipm catalog serve`, which also loads the index. |
 | `✗ <step>` then `rerun: <command>` | A step failed; the output above, which is everything the step printed, says why. Fix it and run the command shown. Running `ipm onboard` again also works: sources you already follow are kept. |
 | `can't back up …: … — nothing was changed` | The home or cache folder couldn't be renamed. Check its permissions; both folders are as they were. |
 | `… is a development build in a git checkout — rerun with --force to remove it` | You ran `ipm uninstall` with `bin/ipm` or a binary built inside an `ipm` checkout. Uninstall the installed one by running it by path (`~/.local/bin/ipm uninstall`), or pass `--force` to delete the development build. |
@@ -76,10 +76,10 @@ Start with `ipm doctor`: it checks everything `ipm` depends on and says what to 
 | `! keyword search over the catalog: …` | `ipm search` couldn't use the search server, for the reason after the colon, and searched the catalog by keyword instead. The results are real; for semantic search, do what the reason says. |
 | `the search server is not running — run ipm catalog serve`, `no search server set up — run ipm catalog serve` | Run `ipm catalog serve`. |
 | `Docker is not running`, `ipm catalog serve runs Typesense in Docker` | Start or install Docker (or OrbStack). |
-| `the search index is empty — run ipm catalog rebuild` | Run `ipm catalog rebuild`. |
+| `the search index is empty — run ipm catalog serve` | Run `ipm catalog serve`; it loads the catalog into an empty index. |
 | `the search index is from an older ipm — run ipm catalog rebuild` | The index was built before this version of `ipm`. Run `ipm catalog rebuild` to rebuild it. |
 | `the search server rejected the API key` | Another Typesense is using port 8108. Check `docker ps` and stop it. |
-| A result you expect is missing | Run `ipm catalog sync` or `ipm catalog rebuild`; they reload the index when the search server is up, and print a hint to run `ipm catalog serve` when it is not. Try `--keyword` to see exact matches only. |
+| A result you expect is missing | Run `ipm catalog sync` or `ipm catalog rebuild`; they reload the index when the search server is up, and print a hint to run `ipm catalog serve` (which loads it) when it is not. Try `--keyword` to see exact matches only. |
 
 ## Packs
 
@@ -118,8 +118,8 @@ Start with `ipm doctor`: it checks everything `ipm` depends on and says what to 
 | --- | --- |
 | `ipm tui needs a terminal` | Its output is piped or redirected. Run it directly in a terminal. |
 | `no catalog — run ipm catalog sync` | Run `ipm catalog sync` to build the catalog first. |
-| `server off: keyword search only …` (banner) | The search server isn't running. Results still come from the catalog by keyword; for semantic search run `ipm catalog serve` and `ipm catalog rebuild`, then `ctrl+r`. |
-| `search index empty — run ipm catalog rebuild` (banner) | The server is running with an empty index. Run `ipm catalog rebuild`, then `ctrl+r`. |
+| `server off: keyword search only …` (banner) | The search server isn't running. Results still come from the catalog by keyword; for semantic search run `ipm catalog serve`, then `ctrl+r`. |
+| `search index empty — run ipm catalog serve` (banner) | The server is running with an empty index. Run `ipm catalog serve`, which loads it, then `ctrl+r`. |
 | `ipm needs at least 60×15 — enlarge the terminal` | Make the terminal bigger, or use the CLI commands. |
 | Letters and digits go into the search box instead of acting (`1`–`4` don't switch tabs) | A text input has focus, so every printable key types. Press `esc`, `↓` or `tab` to leave the Catalog's search box; `esc`, `enter` or `tab` leaves a filter. |
 | Keys like `a`, `x` or `b` do nothing | The tab bar has focus (its tab is marked `▶`). Press `tab`, `↓` or `enter` to go into the tab's panes. |

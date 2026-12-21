@@ -1,7 +1,14 @@
 package cli
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -11,6 +18,32 @@ import (
 
 // importBatch is how many documents go in one import request.
 const importBatch = 500
+
+// loadedFile, in <cache>/typesense, holds the digest of the documents the
+// last load imported in full.
+const loadedFile = "loaded"
+
+// docsDigest is a hex SHA-256 over docs: JSON writes map keys sorted, so the
+// same catalog gives the same digest.
+func docsDigest(docs []map[string]any) string {
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	for _, d := range docs {
+		_ = enc.Encode(d)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// indexCurrent reports whether an index of n documents was loaded from docs:
+// the count matches and the last full load had docs' digest.
+func indexCurrent(sys System, docs []map[string]any, n int) bool {
+	p, err := ipmPaths(sys)
+	if err != nil || n != len(docs) {
+		return false
+	}
+	stamp, err := os.ReadFile(filepath.Join(p.Typesense(), loadedFile))
+	return err == nil && strings.TrimSpace(string(stamp)) == docsDigest(docs)
+}
 
 // runLoad rebuilds the search index from catalog/: drop, create, import.
 func runLoad(sys System) error {
@@ -22,11 +55,25 @@ func runLoad(sys System) error {
 	if err != nil {
 		return err
 	}
+	return loadDocs(sys, docs)
+}
+
+// loadDocs replaces the search index with docs, then records their digest
+// when every one imported.
+func loadDocs(sys System, docs []map[string]any) error {
+	p, err := ipmPaths(sys)
+	if err != nil {
+		return err
+	}
 	c, err := tsClient(sys)
 	if err != nil {
 		return err
 	}
 	start := sys.Now()
+	// The index stops matching any digest the moment it is dropped.
+	if err := os.Remove(filepath.Join(p.Typesense(), loadedFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if err := c.DeleteCollection(search.Collection); err != nil {
 		return tsError(err)
 	}
@@ -62,5 +109,5 @@ func runLoad(sys System) error {
 	if failed > 0 {
 		return &ExitError{Code: 1}
 	}
-	return nil
+	return os.WriteFile(filepath.Join(p.Typesense(), loadedFile), []byte(docsDigest(docs)+"\n"), 0o644)
 }

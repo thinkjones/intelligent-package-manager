@@ -65,8 +65,8 @@ func runTui(sys System, global bool) error {
 }
 
 const (
-	noticeServerOff  = "server off: keyword search only — run `ipm catalog serve` and `ipm catalog rebuild` for semantic search"
-	noticeIndexEmpty = "search index empty — run `ipm catalog rebuild`"
+	noticeServerOff  = "server off: keyword search only — run `ipm catalog serve` for semantic search"
+	noticeIndexEmpty = "search index empty — run `ipm catalog serve`"
 	tuiLimit         = 50
 )
 

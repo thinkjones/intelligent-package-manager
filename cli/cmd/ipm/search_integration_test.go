@@ -73,11 +73,20 @@ func TestServeLoadSearch(t *testing.T) {
 	}
 	run("marketplace", "add", "file://"+upstream)
 	run("catalog", "sync")
-	run("catalog", "serve")
-	run("catalog", "rebuild")
+	// catalog sync ran before the server was up, so serve loads the index.
+	if out := run("catalog", "serve"); !strings.Contains(out, "imported") {
+		t.Errorf("serve should load the index:\n%s", out)
+	}
+	if out := run("catalog", "serve"); !strings.Contains(out, "search index current") {
+		t.Errorf("a second serve should keep the index:\n%s", out)
+	}
 	for _, args := range [][]string{{"search", "one", "--keyword", "--json"}, {"search", "tests before code", "--json"}} {
-		if out := run(args...); !strings.Contains(out, "skills/one") {
+		out := run(args...)
+		if !strings.Contains(out, "skills/one") {
 			t.Errorf("ipm %v should find skills/one:\n%s", args, out)
+		}
+		if strings.Contains(out, "keyword search over the catalog") {
+			t.Errorf("ipm %v should be answered by the server, not the fallback:\n%s", args, out)
 		}
 	}
 }

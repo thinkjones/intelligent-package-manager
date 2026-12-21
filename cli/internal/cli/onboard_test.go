@@ -202,7 +202,7 @@ func TestOnboardFreshWithYes(t *testing.T) {
 		t.Errorf("sources = %s, want the two pre-ticked lists", got)
 	}
 	out := f.out.String()
-	for _, want := range []string{"✓ added 3 sources (0 already followed)", "✓ sync", "- stats skipped: gh is not installed", "- search skipped: start Docker, then ipm catalog serve && ipm catalog rebuild", "✓ library ready — 3 sources, 3 artifacts"} {
+	for _, want := range []string{"✓ added 3 sources (0 already followed)", "✓ sync", "- stats skipped: gh is not installed", "- search skipped: start Docker, then ipm catalog serve", "✓ library ready — 3 sources, 3 artifacts"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}

@@ -23,7 +23,7 @@ Flags may come before or after positional arguments. Long flags take two dashes 
 ipm onboard [--list <path|url>] [--lists <name>]… [--keep|--fresh] [--yes]
 ```
 
-Takes you from nothing to a searchable library. It first prints the four concepts, one line each (marketplace, catalog, pack, install), then picks sources from the marketplace's curated list, adds them, and runs `ipm catalog sync`, `ipm marketplace stats` and `ipm catalog serve` with `ipm catalog rebuild`, printing `✓` or `✗` for each step. Stats are skipped when `gh` is missing or not logged in; search is skipped when Docker isn't running (`start Docker, then ipm catalog serve && ipm catalog rebuild`). A failed step prints `rerun: <command>` and exits 1. It ends with `✓ library ready — N sources, M artifacts` and `try: ipm search … · ipm tui`.
+Takes you from nothing to a searchable library. It first prints the four concepts, one line each (marketplace, catalog, pack, install), then picks sources from the marketplace's curated list, adds them, and runs `ipm catalog sync`, `ipm marketplace stats` and `ipm catalog serve`, printing `✓` or `✗` for each step. Stats are skipped when `gh` is missing or not logged in; search is skipped when Docker isn't running (`start Docker, then ipm catalog serve`). A failed step prints `rerun: <command>` and exits 1. It ends with `✓ library ready — N sources, M artifacts` and `try: ipm search … · ipm tui`.
 
 If `ipm` already has sources or a catalog, it prints, for example, `found existing ipm data: 26 sources · 3,280 artifacts · synced 2026-10-09` and asks `[u]se it · [b]ack it up and start fresh · [q]uit`. Backing up renames the home and cache folders to `<folder>.backup-YYYYMMDD-HHMM` and prints how to undo it: `to restore: rm -rf <home> <cache> && mv <home>.backup-… <home> && mv <cache>.backup-… <cache> && ipm catalog serve`. If you then quit the checklist, it says `no sources added; your data was backed up to …` and prints the same line. With sources you already follow, `enter` with nothing new ticked continues with those (`0 new repos — y continue with the N you follow`), so rerunning `ipm onboard` after a failed step resumes it. While filtering, space on a list ticks only the repos shown.
 
@@ -39,7 +39,7 @@ The curated list is fetched each time and cached under the cache folder's `curat
 
 When not in a terminal, `--lists` or `--yes` is required, and so is `--keep` or `--fresh` if data exists. `--keep` and `--fresh` together are a usage error.
 
-It then runs five steps: add the sources, `ipm catalog sync`, `ipm marketplace stats`, `ipm catalog serve` and `ipm catalog rebuild`'s load. In a terminal, one line is redrawn while they run:
+It then runs five steps: add the sources, `ipm catalog sync`, `ipm marketplace stats`, starting the search server and loading the search index. In a terminal, one line is redrawn while they run:
 
 ```text
 [████████░░░░░░░░░░░░] 3/5 stats · 17/42 anthropics/skills · 0:48
@@ -106,7 +106,7 @@ search      no search server set up — run `ipm catalog serve`
 ipm catalog sync [--upgrade]
 ```
 
-Has pnpm fetch and pin every source, then rebuilds the catalog and, when the search server is up, reloads the search index. With the server off it prints `- search not loaded: run ipm catalog serve then ipm catalog rebuild`. If pnpm fails, the catalog is unchanged and `ipm` exits 1.
+Has pnpm fetch and pin every source, then rebuilds the catalog and, when the search server is up, reloads the search index. With the server off it prints `- search not loaded: run ipm catalog serve, which loads it`. If pnpm fails, the catalog is unchanged and `ipm` exits 1.
 
 | Flag | Does |
 | --- | --- |
@@ -126,7 +126,7 @@ Rebuilds the catalog from your synced sources, without fetching, then reloads th
 ipm catalog serve [--stop]
 ```
 
-Starts Typesense in Docker as container `ipm-typesense` on `127.0.0.1:8108`, with its data in your cache folder.
+Starts Typesense in Docker as container `ipm-typesense` on `127.0.0.1:8108`, with its data in your cache folder, then loads your catalog into it unless the index already holds it: it loads when the index is missing or empty, when its document count differs from the catalog's, or when the catalog changed since the last full load (new stars from `ipm marketplace stats`, say). Otherwise it prints `✓ search index current (N document(s))`. With no catalog yet it says to run `ipm catalog sync`, which loads search itself.
 
 | Flag | Does |
 | --- | --- |
@@ -153,7 +153,7 @@ ipm search [flags] <query>
 ipm catalog search [flags] <query>
 ```
 
-Hybrid keyword and semantic search; the two spellings are the same command. Semantic search needs `ipm catalog serve` and a loaded index (`ipm catalog sync` and `ipm catalog rebuild` load it). When the server can't answer (not set up, not running, no index, or an index from an older `ipm`), `ipm search` searches the catalog by keyword instead and prints one line on stderr saying why, for example `! keyword search over the catalog: the search server is not running — run ipm catalog serve`. Every flag works the same; `--explain`'s SEM column is `—`. Each hit's full ID is printed on the line under it. The table fits the terminal width (or `COLUMNS`), dropping DESCRIPTION, then PLUGINS, then REPO when narrow; piped output isn't cut.
+Hybrid keyword and semantic search; the two spellings are the same command. Semantic search needs `ipm catalog serve`, which loads the index. When the server can't answer (not set up, not running, no index, or an index from an older `ipm`), `ipm search` searches the catalog by keyword instead and prints one line on stderr saying why, for example `! keyword search over the catalog: the search server is not running — run ipm catalog serve`. Every flag works the same; `--explain`'s SEM column is `—`. Each hit's full ID is printed on the line under it. The table fits the terminal width (or `COLUMNS`), dropping DESCRIPTION, then PLUGINS, then REPO when narrow; piped output isn't cut.
 
 | Flag | Does |
 | --- | --- |

@@ -22,7 +22,7 @@ ipm tui            # the project's packs (the nearest ipm.toml, or the current f
 ipm tui -g         # your user-scope packs
 ```
 
-`ipm tui` needs a terminal and a catalog: run `ipm catalog sync` first. For the best ranking, run `ipm catalog serve` and `ipm catalog rebuild` too; without them the TUI still works, with keyword search.
+`ipm tui` needs a terminal and a catalog: run `ipm catalog sync` first. For the best ranking, run `ipm catalog serve` too; without them the TUI still works, with keyword search.
 
 ## The screen
 
@@ -254,4 +254,4 @@ After a successful sync the status says `catalog synced — restart ipm tui to s
 
 ## Without the search server
 
-When the server isn't running, or its index is empty, the TUI searches the catalog by keyword (names count most, then descriptions and tags) and shows a banner saying so. Start it with `ipm catalog serve` and `ipm catalog rebuild` in another terminal, then press `ctrl+r`.
+When the server isn't running, or its index is empty, the TUI searches the catalog by keyword (names count most, then descriptions and tags) and shows a banner saying so. Start it with `ipm catalog serve` in another terminal, then press `ctrl+r`.

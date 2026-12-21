@@ -355,14 +355,15 @@ func onboardPipeline(sys System, p paths.Paths, lists []curated.List, picks []st
 
 	pr.begin(4, "search server")
 	if dockerReady(sys) != nil {
-		say("- search skipped: start Docker, then ipm catalog serve && ipm catalog rebuild\n")
+		say("- search skipped: start Docker, then ipm catalog serve\n")
 	} else {
-		if err := runServe(step, false); err != nil {
-			return fail("search", err, "ipm catalog serve && ipm catalog rebuild")
+		if _, err := startServer(step); err != nil {
+			return fail("search", err, "ipm catalog serve")
 		}
+		// The catalog was just synced: load it whatever the index holds.
 		pr.begin(5, "search index")
 		if err := runLoad(step); err != nil {
-			return fail("search", err, "ipm catalog rebuild")
+			return fail("search", err, "ipm catalog serve")
 		}
 		say("%s search%s\n", ok, pr.summary())
 	}

@@ -42,7 +42,7 @@ $IPM_HOME/
 $IPM_CACHE_DIR/
   catalog/*.jsonl             the catalog, one file per type
   catalog/github.jsonl        GitHub stats
-  typesense/                  the search server's data and API key
+  typesense/                  the search server's data, API key and the digest of the last load
   curated/                    the curated lists ipm onboard fetched, for offline use
 ```
 

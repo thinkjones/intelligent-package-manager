@@ -56,7 +56,7 @@ IDs carry no commit, so they survive syncs and upgrades. `ipm search` prints the
 
 ## Search
 
-`ipm catalog serve` runs [Typesense](https://typesense.org) in Docker on `127.0.0.1:8108`, and `ipm catalog rebuild` (or `ipm catalog sync`) indexes the catalog into it. `ipm search` combines keyword matching on names, descriptions and tags with semantic matching on an embedding Typesense computes locally, so "c# testing" finds a ".NET test patterns" skill. Nothing leaves your machine. See [Search and explore](guides/search.md).
+`ipm catalog serve` runs [Typesense](https://typesense.org) in Docker on `127.0.0.1:8108` and indexes the catalog into it; `ipm catalog sync` and `ipm catalog rebuild` reindex while it runs. `ipm search` combines keyword matching on names, descriptions and tags with semantic matching on an embedding Typesense computes locally, so "c# testing" finds a ".NET test patterns" skill. Nothing leaves your machine. See [Search and explore](guides/search.md).
 
 ## Packs
 
