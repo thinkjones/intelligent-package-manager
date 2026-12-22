@@ -30,11 +30,18 @@ type packsTab struct {
 }
 
 // packItem is a pack item as the items tree shows it: its repo, type and
-// name from the catalog, or no repo when the catalog cannot read it.
-type packItem struct{ id, repo, typ, name string }
+// name from the catalog, or no repo when the catalog cannot read it. A local
+// item has repo localRepo, and its type and name from the pack.
+type packItem struct {
+	id, repo, typ, name string
+	local               bool
+}
 
 // unknownRepo heads the items the catalog cannot place in a repo.
 const unknownRepo = "? unknown"
+
+// localRepo heads the items read from the pack's own folders.
+const localRepo = "local folders"
 
 var packCols = []column{
 	{Title: "NAME", Min: 8, Max: 28},
@@ -63,6 +70,27 @@ func installedTo(p Pack) string {
 		parts = append(parts, strings.TrimSpace(in.Kind+" "+what))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// local is what p's own folders say of the item id, nil when it was picked
+// from the catalog.
+func (p Pack) local(id string) *LocalItem {
+	for i := range p.Local {
+		if p.Local[i].ID == id {
+			return &p.Local[i]
+		}
+	}
+	return nil
+}
+
+// localRefusal is why id can't be removed from p on its own, "" when it can:
+// a local item goes only with its whole folder.
+func localRefusal(p Pack, id string) string {
+	l := p.local(id)
+	if l == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s comes from %s's %ss folder %s — ipm pack remove %s --%ss %s drops the whole folder", itemLabel(id), p.Name, l.Type, l.Folder, p.Name, l.Type, l.Folder)
 }
 
 // cells are a pack's visible column text.
@@ -271,6 +299,10 @@ func (m *Model) removePackItem() {
 		return
 	}
 	id := m.packItems(*p)[pk.itemSel].id
+	if why := localRefusal(*p, id); why != "" {
+		m.status = why
+		return
+	}
 	if err := m.d.Packs.Remove(p.Name, id); err != nil {
 		m.status = err.Error()
 		return
@@ -371,9 +403,12 @@ func joinPanels(a, b []string) []string {
 	return out
 }
 
-// packItem is what the catalog says of the pack item id, read once until the
-// packs load again.
-func (m *Model) packItem(id string) packItem {
+// packItem is what p's own folders say of its item id or, for a picked
+// item, what the catalog says of it, read once until the packs load again.
+func (m *Model) packItem(p Pack, id string) packItem {
+	if l := p.local(id); l != nil {
+		return packItem{id: id, repo: localRepo, typ: l.Type, name: l.Name, local: true}
+	}
 	if it, ok := m.pk.items[id]; ok {
 		return it
 	}
@@ -396,7 +431,7 @@ func (m *Model) packGroups(p Pack) [][]packItem {
 	at := map[string]int{}
 	var unknown []packItem
 	for _, id := range p.Items {
-		it := m.packItem(id)
+		it := m.packItem(p, id)
 		if it.repo == "" {
 			unknown = append(unknown, it)
 			continue
@@ -516,6 +551,10 @@ func (m *Model) openItemInCatalog() tea.Cmd {
 		return nil
 	}
 	it := m.packItems(*p)[m.pk.itemSel]
+	if it.local {
+		m.note("%s comes from %s's own folders, not the catalog", itemLabel(it.id), p.Name)
+		return nil
+	}
 	if it.repo == "" {
 		m.note("%s is not in the catalog — ipm catalog sync may bring it back", it.id)
 		return nil

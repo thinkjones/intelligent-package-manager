@@ -341,6 +341,32 @@ func TestPacksItemsUnknownNode(t *testing.T) {
 	}
 }
 
+func TestPacksLocalItems(t *testing.T) {
+	m, f := newTestWith(t, func(f fakes) {
+		withPackRepos(f)
+		f.p.packs[0].Local = []LocalItem{{ID: "skill:local:mine/skills/plan", Type: "skill", Name: "planning", Folder: "mine/skills"}}
+		f.p.packs[0].Items = append([]string{"skill:local:mine/skills/plan"}, f.p.packs[0].Items...)
+	})
+	press(t, m, "2", "tab")
+	v := view(m)
+	if !strings.Contains(v, "csharp-sdlc project     4") {
+		t.Errorf("ITEMS counts the local items:\n%s", v)
+	}
+	press(t, m, "enter")
+	v = view(m)
+	if !strings.Contains(v, "▾ local folders") || !strings.Contains(v, "▶ skill planning") || strings.Contains(v, unknownRepo) {
+		t.Errorf("local items head the tree under local folders, by name:\n%s", v)
+	}
+	press(t, m, "x")
+	if len(f.p.calls) != 0 || !strings.Contains(m.status, "ipm pack remove csharp-sdlc --skills mine/skills") {
+		t.Errorf("x on a local item names the folder to drop: calls %v status %q", f.p.calls, m.status)
+	}
+	press(t, m, "c")
+	if m.tab != tabPacks || !strings.Contains(m.status, "not the catalog") {
+		t.Errorf("c on a local item stays with a note: tab %d status %q", m.tab, m.status)
+	}
+}
+
 func TestPacksNewPack(t *testing.T) {
 	m, f := newTestWith(t, withPackRepos)
 	press(t, m, "2", "tab", "n")

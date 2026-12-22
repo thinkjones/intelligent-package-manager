@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -283,6 +284,17 @@ func (p tuiPacks) scopePacks(scope project.Scope) ([]tui.Pack, error) {
 			}
 		}
 		tp := tui.Pack{Name: pk.Name, Description: pk.Description, Items: pk.Items, Global: scope.Global, Built: built}
+		// A pack's items include what its local folders hold now, first, as
+		// ipm pack list counts them. A folder that can't be read leaves the
+		// picked items; ipm pack build says what is wrong with it.
+		if local, _, err := assemble.ScanLocal(scope.Root, pk); err == nil && len(local) > 0 {
+			tp.Items = nil
+			for _, it := range local {
+				tp.Items = append(tp.Items, it.ID)
+				tp.Local = append(tp.Local, tui.LocalItem{ID: it.ID, Type: it.Type, Name: it.Name, Folder: path.Dir(it.Path)})
+			}
+			tp.Items = append(tp.Items, pk.Items...)
+		}
 		for _, in := range installs {
 			if in.Pack == pk.Name {
 				tp.Installs = append(tp.Installs, in)
