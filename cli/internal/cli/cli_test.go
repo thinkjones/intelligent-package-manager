@@ -2804,7 +2804,7 @@ func TestPackBuildBuildsLocalFoldersAndGoesStaleWithThem(t *testing.T) {
 		Plugins []map[string]any `json:"plugins"`
 	}
 	json.Unmarshal(mp, &m)
-	if len(m.Plugins) != 1 || m.Plugins[0]["source"] != "./packs/kit/skills" || !reflect.DeepEqual(m.Plugins[0]["skills"], []any{"./alpha"}) || m.Plugins[0]["agents"] != nil {
+	if len(m.Plugins) != 1 || m.Plugins[0]["source"] != "./packs/kit" || !reflect.DeepEqual(m.Plugins[0]["skills"], []any{"./skills/alpha"}) || m.Plugins[0]["agents"] != nil {
 		t.Errorf("marketplace.json:\n%s", mp)
 	}
 	if !strings.Contains(f.out.String(), "kit: left out agent:local:packs/kit/agents/architect from the Claude marketplace: a Gas City agent has no Claude agent file to point at") {

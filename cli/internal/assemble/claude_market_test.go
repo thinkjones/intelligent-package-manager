@@ -91,6 +91,33 @@ func TestClaudeEntriesSplitsAFolderThatLoadsMore(t *testing.T) {
 	}
 }
 
+func TestClaudeEntriesKeepsThePluginLayout(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"packs/kit/skills/a/SKILL.md": "a", "packs/kit/skills/b/SKILL.md": "b", "packs/kit/pack.toml": "",
+		"packs/gc/agents/x.md":        "x",
+		"packs/cmd/skills/c/SKILL.md": "c", "packs/cmd/commands/gh/prompt.md": "p",
+	})
+	// Skills alone: the pack folder, not its skills/, is the source.
+	got, _, err := ClaudeEntries(marketPack("local:packs/kit/skills/a", "local:packs/kit/skills/b"), map[string]string{LocalRepo: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if es := entriesOf(t, got); es[0].Source != "./packs/kit" || !reflect.DeepEqual(es[0].Skills, []string{"./skills/a", "./skills/b"}) {
+		t.Errorf("skills %+v", es[0])
+	}
+	// Agents alone: the folder above agents/.
+	got, _, _ = ClaudeEntries(marketPack("local:packs/gc/agents/x.md"), map[string]string{LocalRepo: root})
+	if es := entriesOf(t, got); es[0].Source != "./packs/gc" || !reflect.DeepEqual(*es[0].Agents, []string{"./agents/x.md"}) {
+		t.Errorf("agents %+v", es[0])
+	}
+	// The pack folder would load an unpicked command: skills/ stays the source.
+	got, warns, _ := ClaudeEntries(marketPack("local:packs/cmd/skills/c"), map[string]string{LocalRepo: root})
+	if es := entriesOf(t, got); len(warns) != 0 || es[0].Source != "./packs/cmd/skills" || !reflect.DeepEqual(es[0].Skills, []string{"./c"}) {
+		t.Errorf("command blocks the layout %+v %v", es[0], warns)
+	}
+}
+
 func TestEntrySlug(t *testing.T) {
 	for in, want := range map[string]string{"claude-skills": "skills", "Claude SEO": "seo", "anthropic": "plugin", "ui-design": "ui-design", "claudette": "claudette"} {
 		if got := entrySlug(in); got != want {
@@ -131,7 +158,9 @@ func TestClaudeEntriesLocal(t *testing.T) {
 		!reflect.DeepEqual(es[0].Skills, []string{"./skills/a"}) || !reflect.DeepEqual(*es[0].Agents, []string{"./agents/x.md"}) || !reflect.DeepEqual(es[0].Dependencies, []string{"kit-r"}) {
 		t.Fatalf("entries %+v", es)
 	}
-	if es[1].Source != (marketplace.Source{Source: "git-subdir", URL: "o/r", Path: "skills", SHA: shaA}) {
+	// skills/s is the repo's only skill: the source is the repo, keeping
+	// skills/ for harnesses that ignore the entry's lists.
+	if es[1].Source != (marketplace.Source{Source: "github", Repo: "o/r", SHA: shaA}) || !reflect.DeepEqual(es[1].Skills, []string{"./skills/s"}) {
 		t.Errorf("dep %+v", es[1])
 	}
 	if len(warns) != 1 || !strings.Contains(warns[0], "left out agent:local:packs/kit/agents/gc from the Claude marketplace: a Gas City agent") {
@@ -152,7 +181,7 @@ func TestClaudeEntriesFollowsSymlinksInsideTheRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dep := entriesOf(t, got)[1]; dep.Source.(marketplace.Source).Path != "packs/a/skills" || !reflect.DeepEqual(dep.Skills, []string{"./s"}) {
+	if dep := entriesOf(t, got)[1]; dep.Source.(marketplace.Source).Path != "packs/a" || !reflect.DeepEqual(dep.Skills, []string{"./skills/s"}) {
 		t.Errorf("dep %+v", dep)
 	}
 }

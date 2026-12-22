@@ -36,6 +36,10 @@ const PackSource = "./.claude-plugin"
 // when everything there is picked and it holds no hooks, servers or
 // plugin.json; otherwise each folder holding items is an entry of its own,
 // and items in a folder that still loads more are left out with a warning.
+// An item in a default place (skills/<name>, agents/<name>.md, commands/…)
+// counts from the folder above it when that folder loads only picks, so the
+// source keeps the plugin layout that harnesses which ignore an entry's
+// lists (omp) discover by.
 // A local Gas City agent (a folder) has no Claude agent file to point at, and
 // is left out too.
 func ClaudeEntries(pp PackPlan, repos map[string]string) (entries []any, warns []string, err error) {
@@ -87,7 +91,7 @@ func ClaudeEntries(pp PackPlan, repos map[string]string) (entries []any, warns [
 	var deps []any
 	for _, g := range groups {
 		local := g.alias == LocalRepo
-		for i, part := range splitByDefaults(g.root, g.rels, &warns, g.item.Repo) {
+		for i, part := range splitByDefaults(g.root, g.rels, g.types, &warns, g.item.Repo) {
 			e := marketplace.Entry{Strict: new(bool), Tags: tags}
 			if local {
 				e.Source = "./" + part.dir
@@ -182,41 +186,85 @@ type part struct {
 	rels []string
 }
 
-// splitByDefaults is the entries rels (repo-relative items in root) need:
-// one at the folder their parents share when Claude Code would load nothing
-// else there, else one per parent folder; the items of a parent that would
-// still load more are left out, with a warning naming repo.
-func splitByDefaults(root string, rels []string, warns *[]string, repo string) []part {
+// splitByDefaults is the entries rels (repo-relative items in root, of types)
+// need: one at the folder their homes share when Claude Code would load
+// nothing else there, else one per home; the items of a home that would
+// still load more are left out, with a warning naming repo. An item's home is
+// its plugin root (layoutRoot) when that loads only picks, else its parent.
+func splitByDefaults(root string, rels []string, types map[string]string, warns *[]string, repo string) []part {
 	picked := map[string]bool{}
-	var parents []string
 	for _, r := range rels {
 		picked[r] = true
-		if p := path.Dir(r); !slices.Contains(parents, p) {
-			parents = append(parents, p)
+	}
+	only := map[string]bool{} // folder → loadsOnly, each checked once
+	loads := func(dir string) bool {
+		v, seen := only[dir]
+		if !seen {
+			v = loadsOnly(root, dir, picked)
+			only[dir] = v
+		}
+		return v
+	}
+	home := map[string]string{}
+	var homes []string
+	for _, r := range rels {
+		h := path.Dir(r)
+		if l, ok := layoutRoot(r, types[r]); ok && loads(l) {
+			h = l
+		}
+		home[r] = h
+		if !slices.Contains(homes, h) {
+			homes = append(homes, h)
 		}
 	}
-	shared := parents[0]
-	for _, p := range parents[1:] {
-		shared = commonDir(shared, p)
+	shared := homes[0]
+	for _, h := range homes[1:] {
+		shared = commonDir(shared, h)
 	}
-	if loadsOnly(root, shared, picked) {
+	if loads(shared) {
 		return []part{{shared, rels}}
 	}
 	var out []part
-	for _, p := range parents {
+	for _, p := range homes {
 		var mine []string
 		for _, r := range rels {
-			if path.Dir(r) == p {
+			if home[r] == p {
 				mine = append(mine, r)
 			}
 		}
-		if !loadsOnly(root, p, picked) {
+		if !loads(p) {
 			*warns = append(*warns, fmt.Sprintf("left out %s of %s from the Claude marketplace: Claude Code would also load the skills, agents, commands, hooks or servers there that the pack doesn't pick", strings.Join(mine, ", "), repo))
 			continue
 		}
 		out = append(out, part{p, mine})
 	}
 	return out
+}
+
+// layoutRoot is the plugin root that holds rel (repo-relative, of type typ)
+// in its default place: the folder above skills/ for a skill at
+// skills/<name>, above agents/ for an agent at agents/<name>.md, above the
+// nearest commands/ for a command under it. ok is false for an item
+// elsewhere.
+func layoutRoot(rel, typ string) (dir string, ok bool) {
+	parent := path.Dir(rel)
+	switch typ {
+	case catalog.TypeSkill:
+		if path.Base(parent) == "skills" {
+			return path.Dir(parent), true
+		}
+	case catalog.TypeAgent:
+		if path.Base(parent) == "agents" && strings.HasSuffix(rel, ".md") {
+			return path.Dir(parent), true
+		}
+	case catalog.TypeCommand:
+		for d := parent; d != "." && d != "/"; d = path.Dir(d) {
+			if path.Base(d) == "commands" {
+				return path.Dir(d), true
+			}
+		}
+	}
+	return "", false
 }
 
 // commonDir is the deepest folder holding both a and b ("." for the root).
