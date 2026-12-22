@@ -271,6 +271,27 @@ func TestStatsCommand(t *testing.T) {
 	}
 }
 
+func TestStatsSkipsReposGitHubDoesNotHave(t *testing.T) {
+	root := checkout(t)
+	withRepos(t, root, "o/r", "o/gone")
+	f := newFake(root)
+	f.onPath["gh"] = true
+	f.results["gh auth"] = result{"Logged in", nil}
+	f.results["gh api"] = result{ghRepoJSON, nil}
+	f.full = map[string]result{"gh api repos/o/gone": {`{"message":"Not Found","status":"404"}gh: Not Found (HTTP 404)`, errors.New("exit status 1")}}
+	if err := f.run("marketplace", "stats"); err != nil {
+		t.Fatalf("a repo GitHub doesn't have should not fail stats: %v\n%s", err, f.out.String())
+	}
+	out := f.out.String()
+	if !strings.Contains(out, "- o/gone  not found on GitHub (deleted, renamed or private), skipped") ||
+		!strings.Contains(out, "1 fetched, 1 skipped, 0 failed") || strings.Contains(out, "✗") {
+		t.Errorf("output:\n%s", out)
+	}
+	if data, _ := os.ReadFile(filepath.Join(cacheOf(root), "catalog", "github.jsonl")); !strings.Contains(string(data), `"repo":"o/r"`) || strings.Contains(string(data), "o/gone") {
+		t.Errorf("github.jsonl:\n%s", data)
+	}
+}
+
 func TestStatsKeepsPreviousRecordOnFailure(t *testing.T) {
 	root := checkout(t)
 	withRepos(t, root, "o/r")

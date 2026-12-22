@@ -104,6 +104,29 @@ func TestOnboardProgressShowsOutputOnFailure(t *testing.T) {
 	}
 }
 
+func TestOnboardCarriesOnWhenStatsFail(t *testing.T) {
+	f, list := onboardFake(t)
+	installed(t, f, "o/hooks", "o/skills", "o/tdd")
+	f.width = 80
+	f.onPath["gh"] = true
+	f.results["gh auth"] = result{"Logged in", nil}
+	f.results["gh api"] = result{ghRepoJSON, nil}
+	f.full = map[string]result{"gh api repos/o/tdd": {"HTTP 502", errors.New("exit 1")}}
+	if err := f.run("onboard", "--yes", "--list", list); err != nil {
+		t.Fatalf("a stats failure should not stop onboard: %v\n%s", err, f.out.String())
+	}
+	out := f.out.String()
+	for _, want := range []string{
+		"! stats · 2 fetched, 0 skipped, 1 failed — carrying on; rerun: ipm marketplace stats\n",
+		"- search skipped: start Docker, then ipm catalog serve\n",
+		"✓ library ready — 3 sources, 3 artifacts\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%q", want, out)
+		}
+	}
+}
+
 func TestOnboardWithoutTerminalHasNoBar(t *testing.T) {
 	f, list := onboardFake(t)
 	installed(t, f, "o/hooks", "o/skills", "o/tdd")

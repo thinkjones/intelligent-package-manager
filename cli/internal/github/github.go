@@ -34,10 +34,18 @@ type Stats struct {
 // GH runs gh with args and returns its output.
 type GH func(args ...string) (string, error)
 
+// ErrNotFound is GitHub's answer for a repo that was deleted, renamed away or
+// made private: there are no stats to fetch, and asking again won't help.
+var ErrNotFound = errors.New("not found on GitHub")
+
 // Fetch asks GitHub for ownerRepo's stats.
 func Fetch(gh GH, ownerRepo string, now time.Time) (Stats, error) {
 	out, err := gh("api", "repos/"+ownerRepo)
 	if err != nil {
+		// gh prints the API's JSON body, then "gh: Not Found (HTTP 404)".
+		if strings.Contains(out, "(HTTP 404)") || strings.Contains(out, `"status":"404"`) {
+			return Stats{}, fmt.Errorf("%s: %w", ownerRepo, ErrNotFound)
+		}
 		return Stats{}, fmt.Errorf("%s: gh api: %v: %s", ownerRepo, err, strings.TrimSpace(out))
 	}
 	var api struct {

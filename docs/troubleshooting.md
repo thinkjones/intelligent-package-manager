@@ -35,6 +35,7 @@ Start with `ipm doctor`: it checks everything `ipm` depends on and says what to 
 | `can't read the curated list at … — pass a local copy with --list <path>` | Offline, with no cached copy. Download the list elsewhere and pass the file with `--list`. |
 | `skipped N rows without a valid owner/repo` | Some `[[repos]]` tables in the curated list lack a `repo` of the form `owner/repo`, or a `list`. The rest load; fix the list if it's yours. |
 | `- stats skipped: gh is not installed`, `… gh is not logged in (gh auth login)` | Onboard carries on without GitHub stats. Install or log in to `gh`, then run `ipm marketplace stats` and `ipm catalog rebuild`. |
+| `! stats · … failed — carrying on; rerun: ipm marketplace stats` | Some repos' stats couldn't be fetched (often the network or GitHub's rate limit); onboard carries on, and those repos keep the stats they had. Run `ipm marketplace stats` to see why and retry, then `ipm catalog rebuild`. |
 | `- search skipped: start Docker, then ipm catalog serve` | Docker isn't running. Start it and run `ipm catalog serve`, which also loads the index. |
 | `✗ <step>` then `rerun: <command>` | A step failed; the output above, which is everything the step printed, says why. Fix it and run the command shown. Running `ipm onboard` again also works: sources you already follow are kept. |
 | `can't back up …: … — nothing was changed` | The home or cache folder couldn't be renamed. Check its permissions; both folders are as they were. |
@@ -65,6 +66,7 @@ Start with `ipm doctor`: it checks everything `ipm` depends on and says what to 
 | `… is not owner/repo or a git URL` | Use `owner/repo[@ref]`, or a URL starting `https://`, `ssh://`, `file://` or `git@`. |
 | `no plugin plugin:… in the catalog — run ipm catalog rebuild` | That plugin ID isn't in your catalog. Check it with `ipm search --type plugin`. |
 | `gh is not logged in` | Run `gh auth login`, then `ipm marketplace stats`. |
+| `- owner/repo  not found on GitHub (deleted, renamed or private), skipped` | GitHub has no public repo by that name any more, so `ipm marketplace stats` has no stats to fetch; it isn't a failure. If the repo moved, follow its new name with `ipm marketplace add` and `ipm marketplace remove` the old one; if you have access to a private repo, check `gh auth status`. |
 | `ERR_PNPM_GIT_FETCHER_IO` … `Is a directory (os error 21)` | pnpm older than 12.16 fetched a private or non-GitHub repo that holds a symlink to a directory. Upgrade pnpm on your `PATH` to 12.16 or later, or remove the old one so `ipm` runs `npx -y pnpm@12.16.1`. |
 | A private GitHub repo fails to fetch | pnpm clones it with your git credentials. Check that `git ls-remote https://github.com/<owner>/<repo>` works for you. |
 | A non-GitHub or private source is missing files | pnpm applies npm's packing rules (`files`, `.npmignore`) to git sources that aren't public GitHub repos, and skips symlinks to directories. A known limitation: use a public GitHub mirror if there is one. |
