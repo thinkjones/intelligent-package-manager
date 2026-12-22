@@ -27,8 +27,12 @@ func TestFetch(t *testing.T) {
 	if !reflect.DeepEqual(got, []string{"api", "repos/o/r"}) {
 		t.Errorf("gh args %v", got)
 	}
-	if _, err := Fetch(func(...string) (string, error) { return "HTTP 404", errors.New("exit 1") }, "o/r", now); err == nil || !strings.Contains(err.Error(), "o/r") {
+	if _, err := Fetch(func(...string) (string, error) { return "HTTP 502", errors.New("exit 1") }, "o/r", now); err == nil || errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "o/r") {
 		t.Errorf("failure: %v", err)
+	}
+	notFound := `{"message":"Not Found","documentation_url":"https://docs.github.com/rest/repos/repos#get-a-repository","status":"404"}gh: Not Found (HTTP 404)`
+	if _, err := Fetch(func(...string) (string, error) { return notFound, errors.New("exit status 1") }, "o/gone", now); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "o/gone") {
+		t.Errorf("404: %v", err)
 	}
 }
 

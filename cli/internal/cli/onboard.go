@@ -299,8 +299,10 @@ func runOnboard(sys System, o onboardOpts) error {
 }
 
 // onboardPipeline adds picks as sources, syncs, fetches stats and loads
-// search, stopping at the first step that fails. In a terminal the steps'
-// own output feeds one progress line and is shown only when a step fails.
+// search, stopping at the first step that fails. Stats are optional, so a
+// stats failure is reported and the pipeline carries on. In a terminal the
+// steps' own output feeds one progress line and is shown only when a step
+// fails.
 func onboardPipeline(sys System, p paths.Paths, lists []curated.List, picks []string) error {
 	pr := newProgress(sys, 5)
 	defer pr.close()
@@ -348,7 +350,12 @@ func onboardPipeline(sys System, p paths.Paths, lists []curated.List, picks []st
 	if reason := ghMissing(sys); reason != "" {
 		say("- stats skipped: %s\n", reason)
 	} else if err := runStats(step); err != nil {
-		return fail("stats", err, "ipm marketplace stats")
+		why := pr.summary()
+		var exit *ExitError
+		if !errors.As(err, &exit) {
+			why = ": " + err.Error()
+		}
+		say("%s stats%s — carrying on; rerun: ipm marketplace stats\n\n", warn, why)
 	} else {
 		say("%s stats%s\n\n", ok, pr.summary())
 	}

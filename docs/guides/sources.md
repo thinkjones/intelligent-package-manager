@@ -121,7 +121,7 @@ ipm marketplace stats
 ipm catalog rebuild             # refresh search so results rank by the new stars
 ```
 
-`ipm marketplace stats` fetches stars, forks, topics, licence, description and last push for every repo in the catalog through `gh`. Stats are kept apart from the catalog, so `ipm catalog sync` doesn't refetch them.
+`ipm marketplace stats` fetches stars, forks, topics, licence, description and last push for every repo in the catalog through `gh`. Stats are kept apart from the catalog, so `ipm catalog sync` doesn't refetch them. A repo GitHub no longer has (deleted, renamed or private) is skipped, not failed.
 
 ## Coming from aihs
 
