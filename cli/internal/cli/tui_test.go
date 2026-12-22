@@ -68,6 +68,46 @@ func TestTuiPacksListBuiltState(t *testing.T) {
 	}
 }
 
+func TestTuiPacksListLocalItems(t *testing.T) {
+	f, root := installFake(t)
+	write(t, filepath.Join(root, "mine", "skills", "plan", "SKILL.md"), "---\nname: planning\n---\n")
+	write(t, filepath.Join(root, "mine", "agents", "dev.md"), "---\nname: dev\n---\n")
+	if err := f.run("pack", "new", "own", "--source-folder", "mine"); err != nil {
+		t.Fatal(err)
+	}
+	p := tuiPacks{sys: f.system(), scope: scopeOf(t, f, false)}
+	packs, err := p.List(false)
+	if err != nil || len(packs) != 2 {
+		t.Fatalf("list %+v %v", packs, err)
+	}
+	if kit := packs[0]; kit.Name != "kit" || len(kit.Items) != 3 || kit.Local != nil {
+		t.Errorf("a pack without local folders: %+v", kit)
+	}
+	own := packs[1]
+	wantItems := []string{"agent:local:mine/agents/dev.md", "skill:local:mine/skills/plan"}
+	wantLocal := []tui.LocalItem{
+		{ID: "agent:local:mine/agents/dev.md", Type: "agent", Name: "dev", Folder: "mine/agents"},
+		{ID: "skill:local:mine/skills/plan", Type: "skill", Name: "planning", Folder: "mine/skills"},
+	}
+	if !reflect.DeepEqual(own.Items, wantItems) || !reflect.DeepEqual(own.Local, wantLocal) {
+		t.Errorf("a pack's local items are among its items, as ipm pack list counts them:\n items %v\n local %+v", own.Items, own.Local)
+	}
+	if err := f.run("pack", "add", "own", "agent:o/r:p/agents/rev.md"); err != nil {
+		t.Fatal(err)
+	}
+	packs, _ = p.List(false)
+	if got := packs[1].Items; !reflect.DeepEqual(got, append(wantItems, "agent:o/r:p/agents/rev.md")) {
+		t.Errorf("local items lead the picked ones: %v", got)
+	}
+	if err := os.RemoveAll(filepath.Join(root, "mine", "skills")); err != nil {
+		t.Fatal(err)
+	}
+	packs, err = p.List(false)
+	if err != nil || !reflect.DeepEqual(packs[1].Items, []string{"agent:o/r:p/agents/rev.md"}) || packs[1].Local != nil {
+		t.Errorf("an unreadable folder leaves the picked items: %+v %v", packs[1], err)
+	}
+}
+
 func TestTuiPacksListGlobal(t *testing.T) {
 	f, _ := installFake(t)
 	if err := f.run("pack", "-g", "new", "mine"); err != nil {

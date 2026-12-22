@@ -426,7 +426,9 @@ func (m *Model) packResults(name, text string, f Filter) (res Results, note stri
 	q := strings.ToLower(text)
 	for _, id := range p.Items {
 		h := Hit{ID: id}
-		if n, err := m.d.Catalog.Node(id); err == nil {
+		if l := p.local(id); l != nil {
+			h.Type, h.Name, h.Repo = l.Type, l.Name, localRepo
+		} else if n, err := m.d.Catalog.Node(id); err == nil {
 			h.Type, h.Name, h.Repo, h.Description, h.Stars = n.Type, n.Name, n.Repo, n.Description, n.Stars
 		} else {
 			h.Type, h.Name, _ = strings.Cut(itemLabel(id), " ")

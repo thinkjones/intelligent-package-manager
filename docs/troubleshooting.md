@@ -130,6 +130,8 @@ Start with `ipm doctor`: it checks everything `ipm` depends on and says what to 
 | `no pack to install — create one on the Packs tab (n)` | Create a pack (`n` on the Packs tab, or `p` then `n` on the Catalog) and add to it first. |
 | `global pack — open ipm tui -g to change it` | A global pack or install listed from a project (`g`) is read-only there. Run `ipm tui -g` to build, install or remove from it. |
 | `catalog synced — restart ipm tui to search the new items` | The TUI doesn't reload the catalog or the search index while it runs. Quit and start it again. |
+| `<type> <name> comes from <pack>'s skills folder <folder> — ipm pack remove <pack> --skills <folder> drops the whole folder` (or `agents`) | `x` on the Packs tab, or `d` on the Catalog, on an item read from one of the pack's [local folders](reference/commands.md#local-folders). Such an item isn't in `ipm.toml` on its own: delete its file or folder from the project, or drop the whole folder from the pack with the command shown. |
+| The Packs tab shows none of a pack's local items | One of the pack's local folders can't be read, so the TUI shows only the items picked from the catalog. `ipm pack build` names the folder; restore it or drop it with `ipm pack remove <pack> --skills <folder>` (or `--agents`). |
 | The Marketplace tab shows `0` items for a followed repo | The repo isn't synced yet: press `s` on the tab, or run `ipm catalog sync`. |
 
 ## Install into Claude Code

@@ -148,11 +148,11 @@ Every pack of the scope, with what has been built and installed.
 | --- | --- |
 | `NAME` | the pack |
 | `SCOPE` | `project` or `global` |
-| `ITEMS` | how many items it holds |
+| `ITEMS` | how many items it holds, counting what its [local folders](../reference/commands.md#local-folders) hold now, as `ipm pack list` does |
 | `BUILT` | `fresh` (`.ipm/` matches the pack), `stale` (something in the scope changed since the last build: the stamp covers every pack of the scope, so one changed pack makes all of them stale) or `never` |
 | `INSTALLED TO` | where its recorded installs went |
 
-The stats strip counts packs, how many are fresh and stale, and how many installs are recorded. Below the table, the selected pack's description and its items as a tree of repos: one `▾ owner/repo` row per repo, in the order of each repo's first item in the pack, with the pack's items from it beneath as `type name`. Items the catalog can't read (a repo you no longer follow, say) come last, under `▾ ? unknown`, by their ID.
+The stats strip counts packs, how many are fresh and stale, and how many installs are recorded. Below the table, the selected pack's description and its items as a tree of repos: one `▾ owner/repo` row per repo, in the order of each repo's first item in the pack, with the pack's items from it beneath as `type name`. The agents and skills the pack's local folders hold come first, under `▾ local folders`. Items the catalog can't read (a repo you no longer follow, say) come last, under `▾ ? unknown`, by their ID.
 
 ```text
 ╭─ csharp-sdlc (3) ─────────────────────────────╮
@@ -173,8 +173,8 @@ The stats strip counts packs, how many are fresh and stale, and how many install
 | `enter`, `→`, `l` | focus the selected pack's items (`tab` too) |
 | `esc`, `←`, `h` | from the items: back to the packs |
 | `n` | a new pack: name, then an optional description; the new pack is selected |
-| `x` | remove the selected item from the pack (with the items focused) |
-| `c` | open the selected item in the Catalog: the search becomes `repo:<its repo>`, the type filter is cleared, and the tree opens on the item, with focus |
+| `x` | remove the selected item from the pack (with the items focused). A local item can't be removed on its own: `x` names the `ipm pack remove <pack> --skills <folder>` (or `--agents`) that drops its whole folder |
+| `c` | open the selected item in the Catalog: the search becomes `repo:<its repo>`, the type filter is cleared, and the tree opens on the item, with focus. A local item isn't in the catalog, so `c` only says so |
 | `b` | build every pack (`ipm pack build`); the output streams in a modal and ends with `✓ built` |
 | `i` | install the selected pack: opens the install form |
 | `g` | include your global packs, when you started in a project (in `ipm tui -g` it says `already in global scope`) |

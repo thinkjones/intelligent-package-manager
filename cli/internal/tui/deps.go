@@ -86,12 +86,24 @@ type Install struct {
 // Pack is one pack in the scope's ipm.toml.
 type Pack struct {
 	Name, Description string
-	Items             []string
+	// Items are the pack's items: those Local describes first, then the
+	// ones picked from the catalog.
+	Items []string
+	// Local is what the pack's own agents and skills folders hold now.
+	Local []LocalItem
 	// Global marks a pack of the user scope, listed from a project.
 	Global bool
 	// Built is "fresh", "stale" or "never".
 	Built    string
 	Installs []Install
+}
+
+// LocalItem is an agent or skill a pack reads from one of its own folders
+// at every build, rather than from the catalog.
+type LocalItem struct {
+	ID, Type, Name string
+	// Folder is the agents or skills folder holding it, as ipm.toml names it.
+	Folder string
 }
 
 // Packs reads and edits the scope's packs, with the same rules as ipm pack.

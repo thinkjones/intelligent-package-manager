@@ -102,6 +102,10 @@ func (m *Model) removeSelected() {
 		m.note("%s is not in %s", itemLabel(id), m.active)
 		return
 	}
+	if why := localRefusal(*m.activePack(), id); why != "" {
+		m.status = why
+		return
+	}
 	if err := m.d.Packs.Remove(m.active, id); err != nil {
 		m.status = err.Error()
 		return
